@@ -1,30 +1,13 @@
-[package]
-name = "sptune"
-description = "A terminal user interface for Spotify"
-keywords = ["spotify", "tui", "cli", "terminal"]
-categories = ["command-line-utilities"]
-version = "2.1.0"
-authors = ["Proxy Works"]
-edition = "2021"
-license = "MIT"
-documentation = "https://proxylat.github.io/sptune/"
-repository = "https://github.com/proxylat/sptune"
+[workspace]
+members = [
+  ".",
+  "crates/sptune-core",
+  "crates/sptune-tui",
+  "crates/sptune-handlers",
+]
+resolver = "2"
 
-# See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
-
-[profile.release]
-lto = "thin"
-strip = true
-
-[profile.fast]
-inherits = "release"
-lto = false
-codegen-units = 16
-incremental = true
-debug = 0
-strip = false
-
-[dependencies]
+[workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.154"
 base64 = "0.22"
@@ -45,16 +28,56 @@ clap_complete = "4.6.12"
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 rustfft = "6.4.1"
-[target.'cfg(windows)'.dependencies]
 wasapi = "0.27.0"
 win-gsmtc = "0.1"
-
-[target.'cfg(target_os = "linux")'.dependencies]
 libpulse-binding = "2.30.1"
 libpulse-simple-binding = "2.29.0"
-tokio = { version = "1.53.1", features = ["io-util"] }
-# tokio-only: no async-io background threads; runs on our watcher runtime.
 zbus = { version = "6.4.0", default-features = false, features = ["tokio", "proxy", "service"] }
+sptune-core = { path = "crates/sptune-core" }
+sptune-tui = { path = "crates/sptune-tui" }
+sptune-handlers = { path = "crates/sptune-handlers" }
+
+[package]
+name = "sptune"
+description = "A terminal user interface for Spotify"
+keywords = ["spotify", "tui", "cli", "terminal"]
+categories = ["command-line-utilities"]
+version = "3.0.0"
+authors = ["Proxy Works"]
+edition = "2021"
+license = "MIT"
+documentation = "https://proxylat.github.io/sptune/"
+repository = "https://github.com/proxylat/sptune"
+
+[profile.release]
+lto = "thin"
+strip = true
+
+[profile.fast]
+inherits = "release"
+lto = false
+codegen-units = 16
+incremental = true
+debug = 0
+strip = false
+
+[dependencies]
+sptune-core.workspace = true
+sptune-tui.workspace = true
+sptune-handlers.workspace = true
+anyhow.workspace = true
+rspotify.workspace = true
+ratatui.workspace = true
+clap.workspace = true
+clap_complete.workspace = true
+crossterm.workspace = true
+tokio.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+dirs.workspace = true
+futures.workspace = true
+chrono.workspace = true
+serde.workspace = true
 
 [patch.crates-io]
 rspotify-model = { path = "vendor/rspotify-model" }
@@ -62,6 +85,8 @@ rspotify-model = { path = "vendor/rspotify-model" }
 [dev-dependencies]
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 iai-callgrind = "0.16.1"
+rustfft.workspace = true
+tokio-tungstenite.workspace = true
 
 [[bench]]
 name = "cache"
@@ -81,6 +106,22 @@ harness = false
 
 [[bench]]
 name = "tick"
+harness = false
+
+[[bench]]
+name = "latency"
+harness = false
+
+[[bench]]
+name = "network"
+harness = false
+
+[[bench]]
+name = "audio"
+harness = false
+
+[[bench]]
+name = "alloc"
 harness = false
 
 [[bin]]

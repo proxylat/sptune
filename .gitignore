@@ -5,3 +5,7 @@ client.yml
 *.rs.bk
 /vendor/rspotify-model/target/
 /target/
+
+# Perf & profiling outputs
+perf-out/
+profiles/

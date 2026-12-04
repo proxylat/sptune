@@ -4,6 +4,9 @@ on:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -15,25 +18,73 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev
       - run: rustfmt --check benches/*.rs src/lib.rs
-      # Benches only: the bin target carries pre-existing warnings (tech debt,
-      # out of scope). New bench code must stay -D warnings clean.
-      - run: cargo clippy --benches -- -D warnings
-      - run: cargo test --locked
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: RUSTFLAGS="-D warnings" cargo test --workspace --locked
       - run: cargo bench --no-run --locked
+      - run: python3 -m unittest discover -s perf/tests -v
+
+  windows-check:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo test --workspace --locked
+        env:
+          RUSTFLAGS: "-D warnings"
+
+  macos-check:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: RUSTFLAGS="-D warnings" cargo test --workspace --locked
+
+  security-static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - name: ast-grep banked rules
+        run: |
+          npm install -g @ast-grep/cli@0.45.0
+          ast-grep scan
+      - name: semgrep r/rust
+        run: |
+          pipx install 'semgrep==1.177.0'
+          semgrep --config r/rust --metrics off --json -o semgrep.json src/ crates/ || true
 
   iai-gate:
-    # PLAN.md rule: PR must not regress iai instruction count (Ir) > 2%.
-    # Ir is deterministic, so base-vs-PR on the same runner is a fair fight.
+    # PR must not regress iai instruction count (Ir) > 2%.
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/cache@v4
+        id: iai-runner-cache
+        with:
+          path: ~/.cargo/bin/iai-callgrind-runner
+          key: iai-callgrind-runner-0.16.1-${{ runner.os }}
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq valgrind libpulse-dev
-      - run: cargo install iai-callgrind-runner --version 0.16.1 --locked
+      - if: steps.iai-runner-cache.outputs.cache-hit != 'true'
+        run: cargo install iai-callgrind-runner --version 0.16.1 --locked
+      - name: deterministic alloc & audio quality check
+        run: |
+          cargo bench --bench alloc --locked
+          SPTUNE_BENCH_QUICK=1 cargo bench --bench audio --locked -- --quick
       - name: baseline base ref
         run: |
           git checkout -q "${{ github.base_ref || 'HEAD' }}"
@@ -42,19 +93,3 @@ jobs:
         run: |
           git checkout -q "${{ github.sha || github.ref_name }}"
           cargo bench --bench iai -- --baseline=ci_base
-
-  profile:
-    # Wall-clock profiles for human speedscope viewing. No gate: sampling
-    # failures SKIP inside the script (exit 0), artifacts upload regardless.
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq linux-tools-common linux-tools-generic libpulse-dev
-      - run: scripts/profile.sh bench playlist_remove_item
-      - uses: actions/upload-artifact@v7
-        if: always()
-        with:
-          name: speedscope-profiles
-          path: profiles/*.perf.txt
-          if-no-files-found: warn

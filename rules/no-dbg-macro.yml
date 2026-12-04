@@ -1,0 +1,8 @@
+id: no-dbg-macro
+language: rust
+severity: error
+message: "Remove leftover dbg!(...) macro from production code."
+files:
+  - "src/**/*.rs"
+rule:
+  pattern: "dbg!($$$)"

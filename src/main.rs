@@ -1,11 +1,10 @@
 mod cli;
-mod handlers;
 mod redirect_uri;
 mod soloist_setup;
 
 use sptune::{
-  app, backend, client_creds, cover_art, event, lcg, library_cache, mock, platform, playlist_cache,
-  tui, user_config, visualizer,
+  app, backend, client_creds, cover_art, event, handlers, lcg, library_cache, mock, platform,
+  playlist_cache, tui, user_config, visualizer,
 };
 
 use crate::app::RouteId;
@@ -18,7 +17,7 @@ use clap_complete::{generate, Shell};
 use client_creds::ClientConfig;
 use crossterm::{
   cursor::MoveTo,
-  event::{DisableMouseCapture, EnableMouseCapture},
+  event::{DisableFocusChange, DisableMouseCapture, EnableFocusChange, EnableMouseCapture},
   execute,
   terminal::{
     disable_raw_mode, enable_raw_mode, EnterAlternateScreen, LeaveAlternateScreen, SetTitle,
@@ -171,12 +170,22 @@ fn close_application(alt_screen: bool, enable_mouse: bool) -> Result<()> {
   if enable_mouse {
     execute!(stdout, DisableMouseCapture)?;
   }
+  execute!(stdout, DisableFocusChange)?;
   Ok(())
 }
 
 /// Shutdown question for the soloist child. True = keep it running as an
 /// independent speaker; anything but y/yes (Enter, EOF, Ctrl-C) = kill.
 fn panic_hook(info: &PanicHookInfo<'_>) {
+  // Best-effort terminal restore so a panic never leaves raw mode or SGR mouse active.
+  let _ = disable_raw_mode();
+  let _ = execute!(
+    stdout(),
+    DisableFocusChange,
+    DisableMouseCapture,
+    LeaveAlternateScreen,
+    crossterm::cursor::Show
+  );
   let location = info.location().map(|l| l.to_string()).unwrap_or_default();
 
   let msg = match info.payload().downcast_ref::<&'static str>() {
@@ -511,6 +520,9 @@ of the app. Beware that this comes at a CPU cost!",
     if let Some(v) = saved.volume_increment {
       user_config.behavior.volume_increment = v.clamp(1, 25);
     }
+    if let Some(v) = saved.experimental_playlist_covers {
+      user_config.behavior.experimental_playlist_covers = v;
+    }
   }
 
   // Initialise app state
@@ -565,15 +577,6 @@ of the app. Beware that this comes at a CPU cost!",
     }
     if let Some(uri) = saved.last_played_track.take() {
       app_guard.saved_last_track = Some(uri);
-    }
-    // Avoid flashing the default "For you" paste box before AutoRestore loads
-    // the saved playlist page.
-    if saved
-      .last_page
-      .as_deref()
-      .is_some_and(|p| p.starts_with("playlist:"))
-    {
-      app_guard.push_navigation_stack(RouteId::TrackTable, ActiveBlock::Empty);
     }
   }
   if is_mock {
@@ -691,7 +694,6 @@ of the app. Beware that this comes at a CPU cost!",
         || saved.shuffle.is_some()
         || saved.repeat.is_some()
         || saved.track_sort.is_some()
-        || saved.last_page.is_some()
       {
         let _ = sync_io_tx.send(IoEvent::AutoRestore(Box::new(saved)));
       }
@@ -708,6 +710,15 @@ fn start_tokio(io_rx: std::sync::mpsc::Receiver<IoEvent>, network: &mut Network)
     .enable_all()
     .build()
     .expect("failed to build network runtime");
+  rt.block_on(async {
+    network
+      .app
+      .lock()
+      .await
+      .thumb_loader
+      .set_runtime(rt.handle().clone());
+    sptune::ipc::spawn_server(network.app.clone());
+  });
   let (ctrl_tx, mut ctrl_rx) = tokio::sync::mpsc::unbounded_channel::<IoEvent>();
   let (bg_tx, mut bg_rx) = tokio::sync::mpsc::unbounded_channel::<IoEvent>();
   // Pump std::sync::mpsc into two Tokio priority channels so the Tokio
@@ -765,6 +776,7 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
   if user_config.terminal.enable_mouse {
     execute!(stdout, EnableMouseCapture)?;
   }
+  execute!(stdout, EnableFocusChange)?;
   enable_raw_mode()?;
   {
     app.lock().await.cover_caps = cover_art::CoverCaps::detect();
@@ -797,7 +809,9 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
   let mut is_first_render = true;
   let mut last_refresh_attempt = SystemTime::UNIX_EPOCH;
   let mut last_active_block: Option<ActiveBlock> = None;
+  let mut terminal_focused = true;
   let mut kitty_placed: Option<(String, Rect)> = None;
+  let mut kitty_thumbs = cover_art::KittyThumbCache::new();
   let mut last_window_title = if user_config.behavior.set_window_title {
     "sptune".to_string()
   } else {
@@ -839,6 +853,11 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
         app.help_menu_page = 0;
 
         app.size = size;
+        let thumb_clear = kitty_thumbs.invalidate(is_tmux);
+        if !thumb_clear.is_empty() {
+          use std::io::Write as _;
+          let _ = write!(terminal.backend_mut(), "{thumb_clear}");
+        }
         needs_redraw = true;
 
         // Page size is the API max regardless of terminal size; the screen
@@ -918,24 +937,26 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
         event::Event::Redraw => {
           needs_redraw = true;
         }
+        event::Event::Focus(focused) => {
+          terminal_focused = focused;
+          events.set_unfocused(!focused);
+          if focused {
+            needs_redraw = true;
+          } else {
+            events.set_fast_tick(false);
+            app.visualizer.stop();
+          }
+        }
         event::Event::Tick => {
           if app.update_on_tick() {
             needs_redraw = true;
           }
-          if app.get_current_route().active_block == ActiveBlock::MusicView
+          if terminal_focused
+            && app.get_current_route().active_block == ActiveBlock::MusicView
             && app.visualizer.mode != visualizer::VizMode::Off
           {
             app.visualizer.poll();
             app.visualizer.tick();
-            if app.visualizer.mode == visualizer::VizMode::Mosaic {
-              let rows = (app.size.height as usize * 30 / 100)
-                .saturating_sub(2)
-                .max(1);
-              let cols = (app.size.width as usize * 70 / 100)
-                .saturating_sub(2)
-                .max(1);
-              app.visualizer.mosaic_tick(rows, cols);
-            }
             needs_redraw = true;
           }
         }
@@ -944,8 +965,8 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
     if quit {
       break;
     }
-    // idle throttle — skip full redraw when paused and no input; cuts 4 fps wake-ups to 0 when idle
-    if !needs_redraw {
+    // idle throttle — skip full redraw when paused/unfocused and no input; cuts wake-ups to ~0
+    if !needs_redraw || !terminal_focused {
       drop(app);
       continue;
     }
@@ -977,13 +998,15 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
         .ok()
         .and_then(|mut g| g.take())
         .is_some();
-      if kitty_placed.take().is_some() || pb_was_placed {
+      let thumb_clear = kitty_thumbs.invalidate(is_tmux);
+      if kitty_placed.take().is_some() || pb_was_placed || !thumb_clear.is_empty() {
         use std::io::Write as _;
         let _ = write!(
           terminal.backend_mut(),
-          "{}{}",
+          "{}{}{}",
           cover_art::kitty_delete_seq(is_tmux),
           cover_art::kitty_delete_id_seq(cover_art::KITTY_PLAYBAR_COVER_ID, is_tmux),
+          thumb_clear,
         );
       }
       terminal.clear()?;
@@ -1001,6 +1024,11 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
       last_window_title.clear();
     }
 
+    let sync_out = app.user_config.terminal.truecolor;
+    if sync_out {
+      let _ = execute!(terminal.backend_mut(), crossterm::terminal::BeginSynchronizedUpdate);
+    }
+    app.thumb_loader.placements.borrow_mut().clear();
     terminal.draw(|f| {
       // Paint the theme background so "black theme" is actually black
       f.render_widget(
@@ -1033,6 +1061,20 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
       is_tmux,
       &mut kitty_placed,
     )?;
+
+    if app.cover_caps.kitty {
+      let placements = app.thumb_loader.placements.borrow();
+      if let Some(seq) =
+        kitty_thumbs.diff_sequence(&placements, app.cover_caps, &app.thumb_loader, is_tmux)
+      {
+        use std::io::Write as _;
+        let _ = write!(terminal.backend_mut(), "{seq}");
+        let _ = std::io::Write::flush(terminal.backend_mut());
+      }
+    }
+    if sync_out {
+      let _ = execute!(terminal.backend_mut(), crossterm::terminal::EndSynchronizedUpdate);
+    }
 
     if active_block == ActiveBlock::Input {
       terminal.show_cursor()?;
@@ -1232,8 +1274,11 @@ fn sync_kitty_cover<W: io::Write>(
       &app.cover_art,
     ) {
       (Some(want), Some(inner), Some((have, img))) if &want == have => {
-        let target =
-          tui::music_view::fit_cover_rect(inner, (img.width(), img.height()), caps.font_size);
+        let rows = inner.height;
+        let fw = caps.font_size.0.max(1) as f64;
+        let fh = caps.font_size.1.max(1) as f64;
+        let cols = ((rows as f64 * fh / fw).round() as u16).clamp(1, inner.width);
+        let target = ratatui::layout::Rect::new(inner.x, inner.y, cols, rows);
         (target.width > 0 && target.height > 0).then_some((want, img, target))
       }
       _ => None,

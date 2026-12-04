@@ -1,0 +1,17 @@
+[package]
+name = "sptune-handlers"
+version = "3.0.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+sptune-core.workspace = true
+sptune-tui.workspace = true
+ratatui.workspace = true
+rspotify.workspace = true
+arboard.workspace = true
+crossterm.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+unicode-width.workspace = true
+anyhow.workspace = true

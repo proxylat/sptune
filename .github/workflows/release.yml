@@ -20,10 +20,15 @@ jobs:
             target: x86_64-pc-windows-msvc
             archive: zip
             bin: sptune.exe
+          - os: macos-latest
+            target: aarch64-apple-darwin
+            archive: tar.gz
+            bin: sptune
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
       - name: Install Linux audio/dbus dev libs
         if: matrix.os == 'ubuntu-latest'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev libdbus-1-dev
@@ -45,4 +50,4 @@ jobs:
         with:
           files: |
             sptune-${{ github.ref_name }}-${{ matrix.target }}.*
-          generate_release_notes: true
+          generate_release_notes: ${{ matrix.os == 'ubuntu-latest' }}

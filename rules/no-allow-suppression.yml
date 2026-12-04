@@ -1,0 +1,13 @@
+id: no-allow-suppression
+language: rust
+severity: error
+message: "Do not add #[allow(...)] suppressions; fix the underlying warning (AGENTS.md)."
+files:
+  - "src/**/*.rs"
+  - "crates/**/*.rs"
+  - "benches/**/*.rs"
+ignores:
+  - "crates/sptune-core/src/soloist_ws.rs"
+  - "crates/sptune-tui/src/widgets.rs"
+rule:
+  pattern: "#[allow($$$)]"

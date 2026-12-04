@@ -1,0 +1,15 @@
+[package]
+name = "sptune-tui"
+version = "3.0.0"
+edition = "2021"
+license = "MIT"
+
+[dependencies]
+sptune-core.workspace = true
+ratatui.workspace = true
+rspotify.workspace = true
+unicode-width.workspace = true
+chrono.workspace = true
+serde_json.workspace = true
+crossterm.workspace = true
+image.workspace = true

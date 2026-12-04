@@ -1,6 +1,6 @@
 # Benchmarks
 
-Measured over 60s with music playing in the background while idle (`./scripts/bench_perf.sh 60`).
+Measured over 60s with music playing in the background while idle (`./perf/bench_perf.sh 60`).
 
 - **PSS** (Proportional Set Size): memory accounting for shared libraries proportionally.
 - **RSS** (Resident Set Size): total physical memory mapped into the process.
@@ -24,4 +24,4 @@ Measured over 60s with music playing in the background while idle (`./scripts/be
 | `sptune` | 1 | 8 | 0.4% | 1.9% | 24.2 MB | 28.3 MB |
 | `spotify` | 9 | 113 | 3.0% | 59.5% | 874.6 MB | 1576.1 MB |
 
-> Anyone can reproduce these benchmarks using [`scripts/bench_perf.sh`](scripts/bench_perf.sh).
+> Anyone can reproduce these benchmarks using [`perf/bench_perf.sh`](perf/bench_perf.sh).

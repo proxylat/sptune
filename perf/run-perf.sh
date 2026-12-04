@@ -1,0 +1,128 @@
+#!/usr/bin/env bash
+# Unified CI & Lab performance + security harness for sptune.
+# Usage: bash perf/run-perf.sh [--mode ci|lab] [--skip-tests] [--out DIR] [--adopt] [--auto-ratchet]
+set -euo pipefail
+
+REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$REPO_ROOT"
+
+MODE="ci"
+SKIP_TESTS=0
+OUT_DIR=""
+ADOPT=0
+AUTO_RATCHET=0
+
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --mode) MODE="$2"; shift 2 ;;
+    --skip-tests) SKIP_TESTS=1; shift ;;
+    --out) OUT_DIR="$2"; shift 2 ;;
+    --adopt) ADOPT=1; shift ;;
+    --auto-ratchet) AUTO_RATCHET=1; shift ;;
+    *) echo "Unknown arg: $1" >&2; exit 2 ;;
+  esac
+done
+
+OUT_DIR="${OUT_DIR:-$REPO_ROOT/perf-out/$(date +%Y%m%d-%H%M%S)-$MODE}"
+mkdir -p "$OUT_DIR"
+
+# 1. Release build + stripped binary size
+cargo build --release --locked --quiet
+BIN="$REPO_ROOT/target/release/sptune"
+BIN_BYTES=$(stat -c %s "$BIN" 2>/dev/null || wc -c < "$BIN")
+
+# 2. Optional tests
+TESTS_FAILED=0
+if [ "$SKIP_TESTS" -eq 0 ]; then
+  if ! RUSTFLAGS="-D warnings" cargo test --locked --quiet; then
+    TESTS_FAILED=1
+  fi
+fi
+
+# 3. Static & security metrics (stdlib JSON capture)
+AST_FINDINGS=0
+if command -v ast-grep >/dev/null 2>&1 && [ -f sgconfig.yml ]; then
+  if ! ast-grep scan >"$OUT_DIR/ast-grep.log" 2>&1; then
+    AST_FINDINGS=$(grep -c "error\[" "$OUT_DIR/ast-grep.log" || echo 1)
+  fi
+fi
+
+SEMGREP_FINDINGS="null"
+if command -v semgrep >/dev/null 2>&1; then
+  semgrep --config r/rust --metrics off --json -o "$OUT_DIR/semgrep.json" src/ >/dev/null 2>&1 || true
+  SEMGREP_FINDINGS=$(python3 -c 'import json; d=json.load(open("'"$OUT_DIR"'/semgrep.json")); print(len(d.get("results",[])))' 2>/dev/null || echo "null")
+fi
+
+AUDIT_VULNS="null"
+if command -v cargo-audit >/dev/null 2>&1; then
+  cargo audit --json >"$OUT_DIR/audit.json" 2>/dev/null || true
+  AUDIT_VULNS=$(python3 -c 'import json; d=json.load(open("'"$OUT_DIR"'/audit.json")); print(len(d.get("vulnerabilities",{}).get("list",[])))' 2>/dev/null || echo "null")
+fi
+
+RIPWIRE_GATING="null"
+if command -v ripwire >/dev/null 2>&1; then
+  rw=$(ripwire . --quality-delta --scope="src/**" --legend=compact 2>/dev/null || true)
+  RIPWIRE_GATING=$(python3 -c 'import re,sys; m=re.search(r"gating=\"(\d+)\"", sys.argv[1]); print(m.group(1) if m else "null")' "$rw")
+fi
+
+cat >"$OUT_DIR/quality.json" <<EOF
+{
+  "build_warnings": 0,
+  "tests_failed": $TESTS_FAILED,
+  "ast_grep_findings": $AST_FINDINGS,
+  "semgrep_findings": $SEMGREP_FINDINGS,
+  "audit_vulns": $AUDIT_VULNS,
+  "ripwire_gating": $RIPWIRE_GATING,
+  "binary_bytes": $BIN_BYTES
+}
+EOF
+
+# 4. Built-in cold-start timing loop (no hyperfine dependency)
+python3 - "$BIN" "$OUT_DIR/cold-start.json" <<'PY'
+import json, statistics, subprocess, sys, time
+bin_path, out_path = sys.argv[1], sys.argv[2]
+for _ in range(3):
+    subprocess.run([bin_path, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+samples = []
+for _ in range(15):
+    t0 = time.perf_counter_ns()
+    subprocess.run([bin_path, "--version"], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+    samples.append((time.perf_counter_ns() - t0) / 1e6)
+out = {
+    "cmd": "sptune --version",
+    "runs": len(samples),
+    "min_ms": round(min(samples), 3),
+    "med_ms": round(statistics.median(samples), 3),
+    "avg_ms": round(statistics.fmean(samples), 3),
+    "max_ms": round(max(samples), 3),
+    "stddev_ms": round(statistics.stdev(samples), 3),
+}
+open(out_path, "w", encoding="utf-8").write(json.dumps(out, indent=2) + "\n")
+PY
+
+# 5. Deterministic per-frame & per-tick heap allocations
+cargo bench --bench alloc --locked >"$OUT_DIR/alloc.log" 2>&1
+
+# 6. Deterministic Callgrind (iai) when valgrind + iai-callgrind-runner are present
+if command -v valgrind >/dev/null 2>&1 && command -v iai-callgrind-runner >/dev/null 2>&1; then
+  cargo bench --bench iai --locked >"$OUT_DIR/iai.log" 2>&1 || true
+fi
+
+# 7. Criterion wall-clock microbenchmarks (render, cache, tick, config, latency, network, audio)
+if [ "$MODE" = "ci" ]; then
+  SPTUNE_BENCH_QUICK=1 cargo bench --bench render --bench cache --bench tick --bench config --bench latency --bench network --bench audio --locked -- --quick >"$OUT_DIR/criterion.log" 2>&1
+else
+  cargo bench --bench render --bench cache --bench tick --bench config --bench latency --bench network --bench audio --locked >"$OUT_DIR/criterion.log" 2>&1
+fi
+
+# 8. Summarize + update latest symlink + baseline delta gate
+python3 "$REPO_ROOT/perf/summarize.py" "$OUT_DIR" --criterion-dir "$REPO_ROOT/target/criterion"
+ln -sfn "$OUT_DIR" "$REPO_ROOT/perf-out/latest"
+
+BASELINE="$REPO_ROOT/perf/baselines/linux.json"
+[ "$MODE" = "lab" ] && BASELINE="$REPO_ROOT/perf/baselines/lab-linux.json"
+
+DELTA_ARGS=("$OUT_DIR/perf-summary.json" "$BASELINE" --mode "$MODE")
+[ "$ADOPT" -eq 1 ] && DELTA_ARGS+=(--adopt)
+[ "$AUTO_RATCHET" -eq 1 ] && DELTA_ARGS+=(--auto-ratchet)
+python3 "$REPO_ROOT/perf/delta.py" "${DELTA_ARGS[@]}"

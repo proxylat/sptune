@@ -1,0 +1,9 @@
+id: no-thread-sleep-in-tui
+language: rust
+severity: error
+message: "Never call std::thread::sleep on the TUI render or input handler thread."
+files:
+  - "src/tui/**/*.rs"
+  - "src/handlers/**/*.rs"
+rule:
+  pattern: "std::thread::sleep($$$)"

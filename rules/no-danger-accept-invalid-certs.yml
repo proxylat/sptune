@@ -1,0 +1,8 @@
+id: no-danger-accept-invalid-certs
+language: rust
+severity: error
+message: "Never disable TLS certificate verification."
+files:
+  - "src/**/*.rs"
+rule:
+  pattern: "$X.danger_accept_invalid_certs(true)"

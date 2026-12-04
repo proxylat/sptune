@@ -36,14 +36,14 @@ Powered by Spotify (music data from the Spotify Web API; Spotify is a trademark 
 ## Why sptune
 
 - **Official Spotify Web API only:** `sptune` uses official Spotify Web API methods with OAuth 2.0 PKCE and never relies on `librespot` or unofficial partner APIs, keeping your account safe.
-- **Request-optimized by design:** `sptune` fetches data only when needed, caches library and playlist metadata on disk for 7 days, routes interactive playback controls on a priority lane ahead of background syncs, and uses OS media events (MPRIS on Linux, GSMTC on Windows) plus Soloist local WebSockets to cut background polling.
-- **Customizable "For You" view:** Press `Ctrl+V` (or click the top paste box in **For you**) to pin and open any Spotify playlist URL/URI.
-- **Backup CLI (`sptune backup`):** Export all playlists and Liked Songs to CSV (and optionally JSON) with `sptune backup --dir ./sptune-backup --json`.
+- **Request-optimized & low-CPU by design:** `sptune` caches library, playlist, and pre-encoded `.thumb` cover art on disk for 7 days, suspends ticks/visualizer capture to ~0% CPU when the terminal is unfocused (`FocusLost`/`FocusGained`), routes interactive playback controls on a priority lane ahead of background syncs, and uses OS media events (MPRIS on Linux, GSMTC on Windows) plus Soloist local WebSockets to cut background polling.
+- **Customizable "For You" view:** Press `Ctrl+V` (or click the top paste box in **For you**) to pin and open any Spotify playlist URL/URI (with cover art and embed fallback for algorithmic playlists).
+- **Backup CLI (`sptune backup`):** Export playlists and Liked Songs to CSV/JSON with `sptune backup --dir ./sptune-backup --json`.
 - **TUI and CLI:** Full mouse and vim-style keyboard navigation, synced lyrics, a draggable playbar scrubber, and a scriptable CLI for window-manager keybinds.
 - **Soloist Integration:** Spotify's official headless Connect client with local audio output — `sptune` spawns and pairs it automatically, then streams playback state and sends low-latency playback commands over a local WebSocket. See the [docs](https://proxylat.github.io/sptune/#page-soloist).
 - **Desktop client optimization:** Optional system-level tweaks and lean Chromium startup flags trim memory, suspend idle child processes, and disable costly background services in the official Spotify desktop app so it stays light while you game or work.
 
-Requires a **Spotify Premium** account and an active Spotify player (Soloist on Linux, the official desktop client, [spotifyd](https://github.com/Spotifyd/spotifyd), the web player, or Spotify on another device). **Linux and Windows 10/11 only — macOS is not officially supported.**
+Requires a **Spotify Premium** account and an active Spotify player (Soloist on Linux, the official desktop client, [spotifyd](https://github.com/Spotifyd/spotifyd), the web player, or Spotify on another device). Supports **Linux, Windows 10/11, and macOS (Apple Silicon)**.
 
 ## Install
 
@@ -55,7 +55,7 @@ cargo install --path .
 
 ## Docs
 
-- [Installation & auth](https://proxylat.github.io/sptune/#install) · [Features](https://proxylat.github.io/sptune/#tui) · [Keyboard shortcuts](https://proxylat.github.io/sptune/#keyboard) · [CLI](https://proxylat.github.io/sptune/#cli) · [Configuration](https://proxylat.github.io/sptune/#configuration) · [Benchmarks](bench.md)
+- [Installation & auth](https://proxylat.github.io/sptune/#install) · [Features](https://proxylat.github.io/sptune/#tui) · [Keyboard shortcuts](https://proxylat.github.io/sptune/#keyboard) · [CLI](https://proxylat.github.io/sptune/#cli) · [Configuration](https://proxylat.github.io/sptune/#configuration) · [Benchmarks](bench.md) · [Perf & Profiling](PERF.md)
 
 ## Credits
 

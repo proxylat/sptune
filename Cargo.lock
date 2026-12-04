@@ -2402,11 +2402,9 @@ dependencies = [
 
 [[package]]
 name = "sptune"
-version = "2.1.0"
+version = "3.0.0"
 dependencies = [
  "anyhow",
- "arboard",
- "base64 0.22.1",
  "chrono",
  "clap",
  "clap_complete",
@@ -2415,6 +2413,30 @@ dependencies = [
  "dirs",
  "futures",
  "iai-callgrind",
+ "ratatui",
+ "reqwest",
+ "rspotify",
+ "rustfft",
+ "serde",
+ "serde_json",
+ "sptune-core",
+ "sptune-handlers",
+ "sptune-tui",
+ "tokio",
+ "tokio-tungstenite",
+]
+
+[[package]]
+name = "sptune-core"
+version = "3.0.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "base64 0.22.1",
+ "chrono",
+ "crossterm",
+ "dirs",
+ "futures",
  "image",
  "libpulse-binding",
  "libpulse-simple-binding",
@@ -2431,6 +2453,36 @@ dependencies = [
  "wasapi",
  "win-gsmtc",
  "zbus",
+]
+
+[[package]]
+name = "sptune-handlers"
+version = "3.0.0"
+dependencies = [
+ "anyhow",
+ "arboard",
+ "crossterm",
+ "ratatui",
+ "rspotify",
+ "serde_json",
+ "sptune-core",
+ "sptune-tui",
+ "tokio",
+ "unicode-width",
+]
+
+[[package]]
+name = "sptune-tui"
+version = "3.0.0"
+dependencies = [
+ "chrono",
+ "crossterm",
+ "image",
+ "ratatui",
+ "rspotify",
+ "serde_json",
+ "sptune-core",
+ "unicode-width",
 ]
 
 [[package]]

@@ -1,0 +1,10 @@
+id: no-todo-unimplemented
+language: rust
+severity: error
+message: "Do not leave todo!() or unimplemented!() panics in src/."
+files:
+  - "src/**/*.rs"
+rule:
+  any:
+    - pattern: "todo!($$$)"
+    - pattern: "unimplemented!($$$)"

@@ -39,18 +39,36 @@
 <div class="layout-grid">
 
 <aside class="sidebar" aria-label="Documentation navigation">
-  <ul class="nav-list">
-    <li><a class="nav-item" href="#page-overview">Overview</a></li>
-    <li><a class="nav-item" href="#page-requirements">Requirements &amp; constraints</a></li>
-    <li><a class="nav-item" href="#page-setup">Quickstart &amp; Auth</a></li>
-    <li><a class="nav-item" href="#page-tui">Terminal UI &amp; Features</a></li>
-    <li><a class="nav-item" href="#page-keyboard">Keyboard shortcuts</a></li>
-    <li><a class="nav-item" href="#page-cli">CLI Reference</a></li>
-    <li><a class="nav-item" href="#page-configuration">Configuration (YAML)</a></li>
-    <li><a class="nav-item" href="#page-soloist">Soloist (Headless Linux)</a></li>
-    <li><a class="nav-item" href="#page-desktop">Desktop Optimization</a></li>
-    <li><a class="nav-item" href="#page-diagnostics">Architecture &amp; Profiling</a></li>
-  </ul>
+  <div class="nav-section">
+    <div class="nav-section-title">Getting Started</div>
+    <ul class="nav-list">
+      <li><a class="nav-item" href="#page-overview">Overview</a></li>
+      <li><a class="nav-item" href="#page-requirements">Requirements &amp; constraints</a></li>
+      <li><a class="nav-item" href="#page-setup">Quickstart &amp; Auth</a></li>
+    </ul>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Interface &amp; CLI</div>
+    <ul class="nav-list">
+      <li><a class="nav-item" href="#page-tui">Terminal UI &amp; Features</a></li>
+      <li><a class="nav-item" href="#page-keyboard">Keyboard shortcuts</a></li>
+      <li><a class="nav-item" href="#page-cli">CLI Reference</a></li>
+      <li><a class="nav-item" href="#page-configuration">Configuration (YAML)</a></li>
+    </ul>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Playback &amp; Tuning</div>
+    <ul class="nav-list">
+      <li><a class="nav-item" href="#page-soloist">Soloist (Headless Linux)</a></li>
+      <li><a class="nav-item" href="#page-desktop">Desktop Optimization</a></li>
+    </ul>
+  </div>
+  <div class="nav-section">
+    <div class="nav-section-title">Architecture</div>
+    <ul class="nav-list">
+      <li><a class="nav-item" href="#page-diagnostics">Architecture &amp; Profiling</a></li>
+    </ul>
+  </div>
 </aside>
 
 <main class="article">
@@ -960,8 +978,8 @@
 <span class="comment"># Wall-clock Criterion suites (render, cache, tick, config)</span>
 <span class="cmd">cargo bench</span> --bench render --bench cache --bench tick -- --quick
 
-<span class="comment"># Linux perf + speedscope profile harness</span>
-<span class="cmd">scripts/profile.sh</span> bench playlist_remove_item</pre>
+<span class="comment"># Linux bare-metal lab collector (perf, inferno, valgrind, probes)</span>
+<span class="cmd">./perf/linux/capture-lab.sh</span></pre>
       </div>
     </div>
 
