@@ -55,7 +55,16 @@ mod ffi {
     if proc.is_null() {
       return None;
     }
-    Some(std::mem::transmute(proc))
+    Some(std::mem::transmute::<
+      *mut std::ffi::c_void,
+      unsafe extern "system" fn(
+        *mut std::ffi::c_void,
+        u32,
+        *mut std::ffi::c_void,
+        u32,
+        *mut u32,
+      ) -> i32,
+    >(proc))
   }
 
   /// Minimal Toolhelp process entry (x64 layout: ULONG_PTR member forces
@@ -107,7 +116,10 @@ mod ffi {
     if proc.is_null() {
       return None;
     }
-    Some(std::mem::transmute(proc))
+    Some(std::mem::transmute::<
+      *mut std::ffi::c_void,
+      unsafe extern "system" fn(*mut std::ffi::c_void) -> i32,
+    >(proc))
   }
 
   pub const STD_INPUT_HANDLE: u32 = 0xFFFF_FFF6;
@@ -307,8 +319,10 @@ fn cmdline_of_pid(pid: u32) -> Option<String> {
         return None;
       }
       let wide: Vec<u16> = raw
-        .chunks_exact(2)
-        .map(|pair| u16::from_le_bytes([pair[0], pair[1]]))
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|&pair| u16::from_le_bytes(pair))
         .collect();
       Some(String::from_utf16_lossy(&wide))
     })();
@@ -352,9 +366,8 @@ pub fn suspend_only(pid: u32) {
     if let Some(nt_suspend) = ffi::system_proc("ntdll.dll", "NtSuspendProcess") {
       // NTSTATUS 0 = success; OpenProcess failure surfaces as None here and
       // must fall through to the PowerShell fallback, not count as success.
-      match ffi::with_process(pid, |h| nt_suspend(h)) {
-        Some(0) => return,
-        _ => {}
+      if let Some(0) = ffi::with_process(pid, |h| nt_suspend(h)) {
+        return;
       }
     }
   }
@@ -390,9 +403,7 @@ pub fn resume_children_of(root: u32) {
       .args([
         "-NoProfile",
         "-Command",
-        &format!(
-          "Get-CimInstance Win32_Process | Where-Object {{ $_.CommandLine -match 'Spotify' }} | ForEach-Object {{ $p=Get-Process -Id $($_.ProcessId) -ErrorAction SilentlyContinue; if($p){{ Add-Type -MemberDefinition '[DllImport(\"ntdll.dll\")] public static extern int NtResumeProcess(IntPtr h);' -Name NRP -Namespace NRP -ErrorAction SilentlyContinue | Out-Null; [NRP.NRP]::NtResumeProcess($p.Handle) | Out-Null }}"
-        ),
+        "Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -match 'Spotify' } | ForEach-Object { $p=Get-Process -Id $($_.ProcessId) -ErrorAction SilentlyContinue; if($p){ Add-Type -MemberDefinition '[DllImport(\"ntdll.dll\")] public static extern int NtResumeProcess(IntPtr h);' -Name NRP -Namespace NRP -ErrorAction SilentlyContinue | Out-Null; [NRP.NRP]::NtResumeProcess($p.Handle) | Out-Null }}",
       ])
       .output();
   }

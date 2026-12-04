@@ -174,7 +174,7 @@ fn descendants(root: u32) -> Vec<(u32, String)> {
   }
   #[cfg(windows)]
   {
-    return crate::platform::windows::descendants_of(root);
+    crate::platform::windows::descendants_of(root)
   }
   #[cfg(not(any(target_os = "linux", windows)))]
   {
@@ -192,7 +192,7 @@ pub fn find_root_pid() -> Option<u32> {
   }
   #[cfg(windows)]
   {
-    return crate::platform::windows::find_root_pid();
+    crate::platform::windows::find_root_pid()
   }
   #[cfg(not(any(target_os = "linux", windows)))]
   {
@@ -211,6 +211,8 @@ pub fn suspend_processes(root: u32) {
 /// Resume everything sptune suspended this session, then clear the registry
 /// so a later manual suspend starts fresh.
 pub fn resume_processes(root: u32) {
+  #[cfg(not(any(target_os = "linux", windows)))]
+  let _ = root;
   #[cfg(target_os = "linux")]
   {
     crate::platform::linux::resume_children_of(root);

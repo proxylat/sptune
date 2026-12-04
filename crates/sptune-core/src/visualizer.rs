@@ -6,6 +6,7 @@
 //! while the Music view is open; the render loop only ever reads the
 //! latest smoothed snapshot.
 
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 use std::f32::consts::PI;
 use std::sync::{
   atomic::{AtomicBool, Ordering},
@@ -14,6 +15,7 @@ use std::sync::{
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 use rustfft::{num_complex::Complex, FftPlanner};
 
 /// Number of bars rendered.
@@ -22,9 +24,12 @@ pub const VIZ_BINS: usize = 24;
 pub const VIZ_WAVE_LEN: usize = 256;
 type VizSnapshot = ([f32; VIZ_BINS], [f32; VIZ_WAVE_LEN]);
 /// FFT window: 2048 mono samples at 44.1kHz (~46ms window).
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 const VIZ_WINDOW: usize = 2048;
 /// Hop size: 512 samples (~11.6ms) for ~86 FPS low-latency updates.
+#[cfg(target_os = "linux")]
 const VIZ_HOP: usize = 512;
+#[cfg(any(target_os = "linux", target_os = "windows", test))]
 const VIZ_RATE: f32 = 44100.0;
 /// Retry capture setup at most this often while the view stays open.
 const VIZ_RETRY: Duration = Duration::from_secs(5);
@@ -733,7 +738,7 @@ fn capture_loop(
 
 /// Low-pass-filtered rising zero-crossing trigger + peak normalization for a
 /// steady PCM `Trace` (locks onto bass fundamental rather than hi-hat noise).
-#[cfg(any(target_os = "linux", target_os = "windows", test))]
+#[cfg(any(target_os = "linux", test))]
 fn trigger_wave(samples: &[f32]) -> [f32; VIZ_WAVE_LEN] {
   let mut out = [0.0f32; VIZ_WAVE_LEN];
   if samples.len() < VIZ_WAVE_LEN + 8 {
