@@ -118,13 +118,13 @@ mod tests {
     let mut app = App::default();
     app.set_current_route_state(Some(ActiveBlock::Empty), Some(ActiveBlock::AlbumTracks));
 
-    handler(Key::Left, &mut app);
+    handler(Key::Char('h'), &mut app);
     let current_route = app.get_current_route();
     assert_eq!(current_route.active_block, ActiveBlock::Empty);
     assert_eq!(current_route.hovered_block, ActiveBlock::Library);
 
     app.set_current_route_state(None, Some(ActiveBlock::TrackTable));
-    handler(Key::Left, &mut app);
+    handler(Key::Char('h'), &mut app);
     let current_route = app.get_current_route();
     assert_eq!(current_route.hovered_block, ActiveBlock::Library);
   }
@@ -135,7 +135,7 @@ mod tests {
 
     app.set_current_route_state(Some(ActiveBlock::Empty), Some(ActiveBlock::Library));
     app.push_navigation_stack(RouteId::AlbumTracks, ActiveBlock::AlbumTracks);
-    handler(Key::Right, &mut app);
+    handler(Key::Char('l'), &mut app);
     let current_route = app.get_current_route();
 
     assert_eq!(current_route.active_block, ActiveBlock::AlbumTracks);
@@ -143,7 +143,7 @@ mod tests {
 
     app.push_navigation_stack(RouteId::Search, ActiveBlock::Empty);
     app.set_current_route_state(None, Some(ActiveBlock::MyPlaylists));
-    handler(Key::Right, &mut app);
+    handler(Key::Char('l'), &mut app);
     let current_route = app.get_current_route();
 
     assert_eq!(current_route.active_block, ActiveBlock::SearchResultBlock);
@@ -151,7 +151,7 @@ mod tests {
 
     app.set_current_route_state(None, Some(ActiveBlock::Library));
     app.push_navigation_stack(RouteId::TrackTable, ActiveBlock::TrackTable);
-    handler(Key::Right, &mut app);
+    handler(Key::Char('l'), &mut app);
     let current_route = app.get_current_route();
 
     assert_eq!(current_route.active_block, ActiveBlock::TrackTable);
@@ -159,7 +159,7 @@ mod tests {
 
     app.set_current_route_state(None, Some(ActiveBlock::Library));
     app.push_navigation_stack(RouteId::TrackTable, ActiveBlock::TrackTable);
-    handler(Key::Right, &mut app);
+    handler(Key::Char('l'), &mut app);
     let current_route = app.get_current_route();
     assert_eq!(current_route.active_block, ActiveBlock::TrackTable);
     assert_eq!(current_route.hovered_block, ActiveBlock::TrackTable);

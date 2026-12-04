@@ -14,11 +14,8 @@ use std::sync::atomic::Ordering;
 
 const CONFIG_DIR: &str = ".config";
 const APP_CONFIG_DIR: &str = "sptune";
-// v2: entries written before the added_at parse fix have no dates; bumping
-// the filename drops them so every playlist refetches with dates.
-const CACHE_FILE: &str = "playlist_cache_v2.json";
-const PLAYLISTS_DIR: &str = "playlists";
-const MAX_CACHED_PLAYLISTS: usize = 20;
+const PLAYLISTS_DIR: &str = "playlists_v3";
+const MAX_CACHED_PLAYLISTS: usize = 30;
 /// Entries older than this are evicted on load (ToS: no indefinite storage).
 const CACHE_TTL_SECS: u64 = 7 * 86400;
 
@@ -111,10 +108,10 @@ impl PlaylistCache {
   pub fn new() -> Self {
     Self {
       path: dirs::home_dir()
-        .map(|home| home.join(CONFIG_DIR).join(APP_CONFIG_DIR).join(CACHE_FILE))
+        .map(|home| home.join(CONFIG_DIR).join(APP_CONFIG_DIR).join(PLAYLISTS_DIR))
         .unwrap_or_default(),
       map: HashMap::new(),
-      loaded: false,
+      loaded: true,
       last_save: std::sync::Arc::new(Mutex::new(
         Instant::now()
           .checked_sub(Duration::from_secs(10))
@@ -126,15 +123,21 @@ impl PlaylistCache {
   /// Redirect the backing file (used by tests; the field is private).
   pub fn set_path(&mut self, path: std::path::PathBuf) {
     self.path = path;
-    self.loaded = false;
+    self.loaded = true;
   }
 
   fn playlist_dir(&self) -> PathBuf {
-    self
-      .path
-      .parent()
-      .map(|p| p.join(PLAYLISTS_DIR))
-      .unwrap_or_else(|| PathBuf::from(PLAYLISTS_DIR))
+    if self.path.extension().is_some() {
+      self
+        .path
+        .parent()
+        .map(|p| p.join(PLAYLISTS_DIR))
+        .unwrap_or_else(|| PathBuf::from(PLAYLISTS_DIR))
+    } else if self.path.as_os_str().is_empty() {
+      PathBuf::from(PLAYLISTS_DIR)
+    } else {
+      self.path.clone()
+    }
   }
 
   fn playlist_file(&self, playlist_id: &str) -> PathBuf {
@@ -151,32 +154,7 @@ impl PlaylistCache {
     self.playlist_dir().join(format!("{safe}.json"))
   }
 
-  /// One-time migration from monolithic `playlist_cache_v2.json` to lazy
-  /// per-playlist files under `playlists/<id>.json`.
   pub fn ensure_loaded(&mut self) {
-    if !CACHE_ENABLED.load(Ordering::Relaxed) {
-      self.loaded = true;
-      return;
-    }
-    if self.loaded {
-      return;
-    }
-    if let Ok(contents) = fs::read_to_string(&self.path) {
-      if let Ok(mut map) = serde_json::from_str::<HashMap<String, CachedPlaylist>>(&contents) {
-        map.retain(|_, e| now_secs().saturating_sub(e.fetched_at) < CACHE_TTL_SECS);
-        for (id, mut entry) in map {
-          for item in &mut entry.items {
-            slim_playlist_item(item);
-          }
-          if let Ok(json) = serde_json::to_string(&entry) {
-            Self::write_atomic(&self.playlist_file(&id), &json);
-          }
-        }
-      }
-      let _ = fs::remove_file(&self.path);
-      drop(contents);
-      trim_heap();
-    }
     self.loaded = true;
   }
 
@@ -266,7 +244,7 @@ impl PlaylistCache {
     self.ensure_playlist_loaded(playlist_id);
     if let Some(entry) = self.map.get_mut(playlist_id) {
       entry.snapshot = snapshot;
-      self.save_playlist(playlist_id);
+      self.flush_playlist(playlist_id);
     }
   }
 
@@ -325,6 +303,31 @@ impl PlaylistCache {
     self.loaded = true;
     let _ = fs::remove_file(&self.path);
     let _ = fs::remove_dir_all(self.playlist_dir());
+  }
+
+  /// Persist a playlist entry immediately, bypassing the 2s write throttle.
+  /// Call when a multi-page fill completes or a snapshot changes so the final
+  /// state is never dropped.
+  pub fn flush_playlist(&self, playlist_id: &str) {
+    if !CACHE_ENABLED.load(Ordering::Relaxed) {
+      return;
+    }
+    let Some(entry) = self.map.get(playlist_id) else {
+      return;
+    };
+    if let Ok(json) = serde_json::to_string(entry) {
+      let file = self.playlist_file(playlist_id);
+      let dir = self.playlist_dir();
+      if cfg!(test) {
+        Self::write_atomic(&file, &json);
+        Self::prune_lru(&dir);
+        return;
+      }
+      std::thread::spawn(move || {
+        Self::write_atomic(&file, &json);
+        Self::prune_lru(&dir);
+      });
+    }
   }
 
   fn save_playlist(&self, playlist_id: &str) {
@@ -469,7 +472,7 @@ mod tests {
     let _ = fs::remove_dir_all(&dir);
     fs::create_dir_all(&dir).unwrap();
     let mut cache = PlaylistCache::new();
-    cache.path = dir.join(CACHE_FILE);
+    cache.set_path(dir.clone());
     cache.update("p1", vec![item("spotify:track:t1")], 1, 0, false);
 
     cache.update("p1", vec![item("spotify:track:t2")], 2, 1, true);
@@ -477,7 +480,7 @@ mod tests {
     assert_eq!(entry.items.len(), 2);
 
     let mut reloaded = PlaylistCache::new();
-    reloaded.path = dir.join(CACHE_FILE);
+    reloaded.set_path(dir.clone());
     reloaded.ensure_playlist_loaded("p1");
     let entry = reloaded.lookup("p1").unwrap();
     assert_eq!(entry.items.len(), 2);

@@ -11,6 +11,8 @@ pub fn handler(key: Key, app: &mut App) {
     k if common_key_events::up_event(k) => {
       app.set_current_route_state(Some(ActiveBlock::Empty), Some(ActiveBlock::MyPlaylists));
     }
+    Key::Left => app.seek_backwards(),
+    Key::Right => app.seek_forwards(),
     Key::Char('s') => {
       if let Some(CurrentPlaybackContext {
         item: Some(item), ..

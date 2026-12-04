@@ -576,6 +576,11 @@ pub struct App {
   pub help_scroll_offset: u32,
   pub help_show_shortcuts: bool,
   pub is_loading: bool,
+  pub status_message: Option<(String, Option<Instant>)>,
+  pub playlist_cache: std::sync::Arc<std::sync::RwLock<crate::playlist_cache::PlaylistCache>>,
+  pub playlist_open_gen: u64,
+  pub playback_cmd_epoch: u64,
+  pub last_playback_cmd_at: Option<Instant>,
   pub ui_dirty: bool,
   pub ui_wake: Option<crate::event::UiWake>,
   pub io_tx: Option<Sender<IoEvent>>,
@@ -760,6 +765,13 @@ impl Default for App {
       help_scroll_offset: 0,
       help_show_shortcuts: false,
       is_loading: false,
+      status_message: None,
+      playlist_cache: std::sync::Arc::new(std::sync::RwLock::new(
+        crate::playlist_cache::PlaylistCache::new(),
+      )),
+      playlist_open_gen: 0,
+      playback_cmd_epoch: 0,
+      last_playback_cmd_at: None,
       // Set by the network thread after add/remove/unlike mutations; the UI
       // loop repaints on the next iteration without waiting for input.
       ui_dirty: false,
@@ -1047,6 +1059,138 @@ impl App {
     }
   }
 
+  pub fn set_status(&mut self, msg: impl Into<String>, ttl_ms: Option<u64>) {
+    let until = ttl_ms.map(|ms| Instant::now() + std::time::Duration::from_millis(ms));
+    self.status_message = Some((msg.into(), until));
+    self.mark_dirty();
+  }
+
+  pub fn clear_status(&mut self) {
+    if self.status_message.take().is_some() {
+      self.mark_dirty();
+    }
+  }
+
+  /// Record a manual playback command so in-flight 5s polls are discarded and
+  /// the next automatic poll waits for Spotify's eventual consistency to settle.
+  pub fn note_playback_command(&mut self) {
+    self.playback_cmd_epoch = self.playback_cmd_epoch.wrapping_add(1);
+    self.last_playback_cmd_at = Some(Instant::now());
+    self.instant_since_last_current_playback_poll = Instant::now();
+  }
+
+  /// Open a playlist directly on the UI thread from the shared cache (<1ms on
+  /// RAM hit). Compares the cached snapshot against the sidebar's live
+  /// `snapshot_id` so unchanged complete playlists require 0 HTTP requests.
+  pub fn open_playlist_instant(&mut self, playlist_id: &str, sidebar_snapshot: Option<&str>) {
+    self.playlist_open_gen = self.playlist_open_gen.wrapping_add(1);
+    let cached = self
+      .playlist_cache
+      .write()
+      .ok()
+      .and_then(|mut cache| {
+        cache.ensure_playlist_loaded(playlist_id);
+        if cache.is_polluted(playlist_id) {
+          return None;
+        }
+        cache
+          .lookup(playlist_id)
+          .filter(|e| !e.items.is_empty())
+          .cloned()
+      });
+
+    if let Some(entry) = cached {
+      let mut tracks = Vec::with_capacity(entry.items.len());
+      let mut added_at = Vec::with_capacity(entry.items.len());
+      let mut raw_index = Vec::with_capacity(entry.items.len());
+      let mut pos = 0usize;
+      for item in &entry.items {
+        let counts = match item.item.as_ref() {
+          Some(PlayableItem::Track(t)) => t.is_playable != Some(false),
+          _ => true,
+        };
+        if !counts {
+          let placeholder: FullTrack = serde_json::from_value(serde_json::json!({
+            "album": { "artists": [{ "external_urls": {}, "href": null, "id": null, "name": "" }], "external_urls": {}, "href": null, "id": null, "images": [], "name": "" },
+            "artists": [{ "external_urls": {}, "href": null, "id": null, "name": "" }],
+            "disc_number": 1, "duration_ms": 0, "explicit": false, "external_ids": {}, "external_urls": {}, "href": null, "id": null, "is_local": false, "name": "— Unavailable —", "preview_url": null, "track_number": 1, "type": "track", "is_playable": false
+          }))
+          .unwrap();
+          added_at.push(item.added_at);
+          tracks.push(placeholder);
+          raw_index.push(pos);
+          continue;
+        }
+        if let Some(PlayableItem::Track(t)) = item.item.as_ref() {
+          added_at.push(item.added_at);
+          tracks.push(t.clone());
+          raw_index.push(pos);
+        } else {
+          let name = match item.item.as_ref() {
+            Some(PlayableItem::Episode(e)) => format!("Episode: {}", e.name),
+            _ => "— Unavailable —".to_string(),
+          };
+          let placeholder: FullTrack = serde_json::from_value(serde_json::json!({
+            "album": { "artists": [{ "external_urls": {}, "href": null, "id": null, "name": "" }], "external_urls": {}, "href": null, "id": null, "images": [], "name": "" },
+            "artists": [{ "external_urls": {}, "href": null, "id": null, "name": "" }],
+            "disc_number": 1, "duration_ms": 0, "explicit": false, "external_ids": {}, "external_urls": {}, "href": null, "id": null, "is_local": false, "name": name, "preview_url": null, "track_number": 1, "type": "track", "is_playable": false
+          }))
+          .unwrap();
+          added_at.push(item.added_at);
+          tracks.push(placeholder);
+          raw_index.push(pos);
+        }
+        pos += 1;
+      }
+      let partial = (entry.items.len() as u32) < entry.total;
+      let snapshot_matches =
+        sidebar_snapshot.is_some_and(|s| !s.is_empty() && entry.snapshot == s);
+      let page = Page::<PlaylistItem> {
+        href: String::new(),
+        items: entry.items,
+        limit: 0,
+        next: None,
+        offset: 0,
+        previous: None,
+        total: entry.total,
+      };
+      self.track_table.tracks = tracks;
+      self.track_table_added_at = added_at;
+      self.track_table_raw_index = raw_index;
+      self.track_table_sort = None;
+      self.selection_engaged = false;
+      self.playlist_view = None;
+      self.active_playlist_id = Some(playlist_id.to_string());
+      self.playlist_tracks = Some(page);
+      self.is_fetching_next_page = false;
+      self.apply_saved_sort(&format!("playlist:{playlist_id}"), true);
+      self.push_navigation_stack(RouteId::TrackTable, ActiveBlock::TrackTable);
+      if partial {
+        self.fill_target = Some(playlist_id.to_string());
+        self.dispatch(IoEvent::LoadAllPlaylistItems(playlist_id.to_string()));
+      } else if !snapshot_matches {
+        self.fill_target = None;
+        self.dispatch(IoEvent::ReconcilePlaylistTracks(playlist_id.to_string()));
+      } else {
+        self.fill_target = None;
+      }
+      self.mark_dirty();
+    } else {
+      // Cache miss: clear stale tracks immediately so the previous playlist's
+      // songs never display under the newly clicked playlist's title.
+      self.track_table.tracks.clear();
+      self.track_table_added_at.clear();
+      self.track_table_raw_index.clear();
+      self.track_table.selected_index = 0;
+      self.playlist_tracks = None;
+      self.active_playlist_id = Some(playlist_id.to_string());
+      self.fill_target = None;
+      self.push_navigation_stack(RouteId::TrackTable, ActiveBlock::TrackTable);
+      self.set_status("Loading playlist...", None);
+      self.dispatch(IoEvent::GetPlaylistItems(playlist_id.to_string(), 0));
+    }
+  }
+
   pub fn dispatch(&mut self, action: IoEvent) {
     if Self::is_load_more_event(&action)
       && self
@@ -1110,6 +1254,7 @@ impl App {
   /// Preview the seek position immediately and dispatch the seek right away;
   /// `seek_ms` is cleared once the final in-flight seek settles.
   pub fn seek_to(&mut self, seek_ms: u32) {
+    self.note_playback_command();
     self.seek_ms = Some(seek_ms as u128);
     self.apply_seek(seek_ms);
   }
@@ -1123,6 +1268,7 @@ impl App {
   /// Optimistically show a clicked track in the playbar right away so the UI
   /// doesn't wait for the Spotify start-playback + GET /me/player round-trip.
   pub fn play_track_optimistic(&mut self, track: FullTrack) {
+    self.note_playback_command();
     if let Some(ctx) = self.current_playback_context.as_mut() {
       ctx.item = Some(PlayableItem::Track(track));
       ctx.is_playing = true;
@@ -1139,6 +1285,18 @@ impl App {
   fn poll_current_playback(&mut self) {
     // WS loop owns state while live; terminal 403 Premium block halts all polls.
     if self.soloist_live || self.premium_required_blocked {
+      return;
+    }
+    // Suppress automatic polls while a manual playback command is in flight or
+    // settling (2s window) so Spotify's eventual consistency never snaps the
+    // playbar back to an old state.
+    if self.play_toggle_pending > 0
+      || self.seek_pending > 0
+      || self.scrubbing_playbar
+      || self
+        .last_playback_cmd_at
+        .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(2))
+    {
       return;
     }
     // Poll while playing at the user's cadence (settings, default 5s);
@@ -1310,6 +1468,12 @@ impl App {
   }
 
   pub fn update_on_tick(&mut self) -> bool {
+    if let Some((_, Some(until))) = self.status_message {
+      if Instant::now() >= until {
+        self.status_message = None;
+        self.ui_dirty = true;
+      }
+    }
     if self.get_current_route().active_block == ActiveBlock::MusicView {
       self.ensure_cover_art();
     }
@@ -1492,10 +1656,11 @@ impl App {
       })
     );
     let target_playing = !is_playing;
-    // Optimistic update: flip the playback state immediately so the UI reacts
-    // without waiting for the API round-trip. Generation counter lets the
-    // backend drop intermediate clicks when toggled rapidly.
+    self.note_playback_command();
+    // Freeze displayed progress into ctx.progress before flipping is_playing so
+    // pausing never jumps backward to the previous poll's timestamp.
     if let Some(context) = self.current_playback_context.as_mut() {
+      context.progress = Some(chrono::TimeDelta::milliseconds(self.song_progress_ms as i64));
       context.is_playing = target_playing;
     }
     self.play_toggle_gen = self.play_toggle_gen.wrapping_add(1);
@@ -1513,6 +1678,7 @@ impl App {
   }
 
   pub fn previous_track(&mut self) {
+    self.note_playback_command();
     if self.song_progress_ms >= 3_000 {
       self.seek_to(0);
     } else {

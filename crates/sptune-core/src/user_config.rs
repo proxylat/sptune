@@ -397,7 +397,8 @@ pub struct BehaviorConfigString {
   pub player_event_hook: Option<String>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
 pub struct BehaviorConfig {
   pub seek_milliseconds: u32,
   pub volume_increment: u8,
@@ -432,6 +433,40 @@ pub struct BehaviorConfig {
   pub experimental_playlist_covers: bool,
   /// Optional shell command fired on track/playback changes with SPTUNE_* env vars.
   pub player_event_hook: Option<String>,
+}
+
+impl Default for BehaviorConfig {
+  fn default() -> Self {
+    Self {
+      seek_milliseconds: 10_000,
+      volume_increment: 10,
+      tick_rate_milliseconds: 250,
+      enable_text_emphasis: true,
+      seek_by_typing: false,
+      enforce_wide_search_bar: false,
+      liked_icon: "♥".to_string(),
+      shuffle_icon: "🔀".to_string(),
+      repeat_track_icon: "🔂".to_string(),
+      repeat_context_icon: "🔁".to_string(),
+      playing_icon: "▶".to_string(),
+      paused_icon: "⏸".to_string(),
+      set_window_title: true,
+      enable_mouse: true,
+      show_album_column: true,
+      show_artist_column: false,
+      show_length_column: true,
+      show_date_added_column: true,
+      enable_add_to_playlist: true,
+      in_playlist_icon: "✓".to_string(),
+      enable_remove_from_playlist: false,
+      max_display_length: 0,
+      enable_animations: true,
+      playback_poll_secs: 5,
+      lastfm_api_key: None,
+      experimental_playlist_covers: false,
+      player_event_hook: None,
+    }
+  }
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -604,35 +639,7 @@ impl UserConfig {
         toggle_sidebar: Some(Key::Char('\\')),
         resume_last_track: Some(Key::Char('R')),
       },
-      behavior: BehaviorConfig {
-        seek_milliseconds: 1000,
-        volume_increment: 10,
-        tick_rate_milliseconds: 250,
-        enable_text_emphasis: true,
-        seek_by_typing: false,
-        enforce_wide_search_bar: false,
-        liked_icon: "♥".to_string(),
-        shuffle_icon: "🔀".to_string(),
-        repeat_track_icon: "🔂".to_string(),
-        repeat_context_icon: "🔁".to_string(),
-        playing_icon: "▶".to_string(),
-        paused_icon: "⏸".to_string(),
-        set_window_title: true,
-        enable_mouse: true,
-        show_album_column: true,
-        show_artist_column: false,
-        show_length_column: true,
-        show_date_added_column: true,
-        enable_add_to_playlist: true,
-        in_playlist_icon: "✓".to_string(),
-        enable_remove_from_playlist: false,
-        max_display_length: 0,
-        enable_animations: true,
-        playback_poll_secs: 5,
-        lastfm_api_key: None,
-        experimental_playlist_covers: false,
-        player_event_hook: None,
-      },
+      behavior: BehaviorConfig::default(),
       terminal: {
         let mut t = TerminalConfig::default();
         let term_prog = std::env::var("TERM_PROGRAM")

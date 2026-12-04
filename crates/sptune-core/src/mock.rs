@@ -418,6 +418,20 @@ pub fn populate_mock_app(app: &mut App) {
   let cover = mock_cover_image();
   app.cover_dominant_rgb = Some(crate::cover_art::extract_dominant_rgb(&cover));
   app.cover_art = Some(("2222222222222222222201".to_string(), cover));
+  app.user_config.behavior.experimental_playlist_covers = true;
+  app.made_for_you_custom = vec![
+    ("Daily Mix 1".to_string(), "1111111111111111111101".to_string()),
+    ("Discover Weekly".to_string(), "1111111111111111111102".to_string()),
+    ("Release Radar".to_string(), "1111111111111111111103".to_string()),
+  ];
+  for (idx, (_, pid)) in app.made_for_you_custom.iter().enumerate() {
+    let url = format!("mock://playlist/{pid}");
+    let thumb_img = mock_thumb_image(idx + 3);
+    app
+      .thumb_loader
+      .insert_mock(url.clone(), &thumb_img, app.cover_caps);
+    app.for_you_playlist_covers.insert(pid.clone(), url);
+  }
   app.set_current_route_state(Some(ActiveBlock::TrackTable), Some(ActiveBlock::TrackTable));
   app.push_navigation_stack(RouteId::TrackTable, ActiveBlock::TrackTable);
 }

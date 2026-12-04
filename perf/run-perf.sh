@@ -31,15 +31,29 @@ cargo build --release --locked --quiet
 BIN="$REPO_ROOT/target/release/sptune"
 BIN_BYTES=$(stat -c %s "$BIN" 2>/dev/null || wc -c < "$BIN")
 
-# 2. Optional tests
+# 2. Tests (run by default; pass --skip-tests to omit)
 TESTS_FAILED=0
 if [ "$SKIP_TESTS" -eq 0 ]; then
-  if ! RUSTFLAGS="-D warnings" cargo test --locked --quiet; then
+  if ! RUSTFLAGS="-D warnings" cargo test --workspace --locked --quiet; then
     TESTS_FAILED=1
   fi
 fi
 
-# 3. Static & security metrics (stdlib JSON capture)
+require_lab_tool() {
+  if [ "$MODE" = "lab" ] && ! command -v "$1" >/dev/null 2>&1; then
+    echo "ERROR: required lab tool missing: $1" >&2
+    exit 1
+  fi
+}
+
+# 3. Static & security metrics (mandatory in lab mode)
+require_lab_tool ast-grep
+require_lab_tool semgrep
+require_lab_tool cargo-audit
+require_lab_tool ripwire
+require_lab_tool valgrind
+require_lab_tool iai-callgrind-runner
+
 AST_FINDINGS=0
 if command -v ast-grep >/dev/null 2>&1 && [ -f sgconfig.yml ]; then
   if ! ast-grep scan >"$OUT_DIR/ast-grep.log" 2>&1; then
@@ -49,7 +63,7 @@ fi
 
 SEMGREP_FINDINGS="null"
 if command -v semgrep >/dev/null 2>&1; then
-  semgrep --config r/rust --metrics off --json -o "$OUT_DIR/semgrep.json" src/ >/dev/null 2>&1 || true
+  semgrep --config r/rust --metrics off --json -o "$OUT_DIR/semgrep.json" src/ crates/ >/dev/null 2>&1 || true
   SEMGREP_FINDINGS=$(python3 -c 'import json; d=json.load(open("'"$OUT_DIR"'/semgrep.json")); print(len(d.get("results",[])))' 2>/dev/null || echo "null")
 fi
 

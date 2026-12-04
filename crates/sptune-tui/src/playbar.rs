@@ -150,6 +150,11 @@ pub fn draw_playbar(f: &mut Frame, app: &App, layout_chunk: Rect) {
       } else {
         title
       };
+      let title = if let Some((msg, _)) = &app.status_message {
+        format!("{title} │ {msg}")
+      } else {
+        title
+      };
       let border_style = get_color(highlight_state, theme);
       let title_block = Block::default()
         .borders(Borders::ALL)

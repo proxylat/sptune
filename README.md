@@ -43,7 +43,7 @@ Powered by Spotify (music data from the Spotify Web API; Spotify is a trademark 
 - **Soloist Integration:** Spotify's official headless Connect client with local audio output — `sptune` spawns and pairs it automatically, then streams playback state and sends low-latency playback commands over a local WebSocket. See the [docs](https://proxylat.github.io/sptune/#page-soloist).
 - **Desktop client optimization:** Optional system-level tweaks and lean Chromium startup flags trim memory, suspend idle child processes, and disable costly background services in the official Spotify desktop app so it stays light while you game or work.
 
-Requires a **Spotify Premium** account and an active Spotify player (Soloist on Linux, the official desktop client, [spotifyd](https://github.com/Spotifyd/spotifyd), the web player, or Spotify on another device). Supports **Linux, Windows 10/11, and macOS (Apple Silicon)**.
+Requires a **Spotify Premium** account and an active Spotify player (Soloist, the official desktop client, [spotifyd](https://github.com/Spotifyd/spotifyd), the web player, or Spotify on another device). Supports **Linux, Windows 10/11, and macOS (Apple Silicon)**.
 
 ## Install
 

@@ -98,6 +98,12 @@ pub fn handle_app(key: Key, app: &mut App) {
     _ if key == app.user_config.keys.toggle_playback => {
       app.toggle_playback();
     }
+    Key::Left if app.get_current_route().active_block != ActiveBlock::MusicView => {
+      app.seek_backwards();
+    }
+    Key::Right if app.get_current_route().active_block != ActiveBlock::MusicView => {
+      app.seek_forwards();
+    }
     _ if key == app.user_config.keys.seek_backwards => {
       app.seek_backwards();
     }
@@ -105,6 +111,7 @@ pub fn handle_app(key: Key, app: &mut App) {
       app.seek_forwards();
     }
     _ if key == app.user_config.keys.next_track => {
+      app.note_playback_command();
       app.dispatch(IoEvent::NextTrack);
     }
     _ if key == app.user_config.keys.previous_track => {

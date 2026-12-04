@@ -10,11 +10,11 @@ pub fn up_event(key: Key) -> bool {
 }
 
 pub fn left_event(key: Key) -> bool {
-  matches!(key, Key::Left | Key::Char('h') | Key::Ctrl('b'))
+  matches!(key, Key::Char('h') | Key::Ctrl('b'))
 }
 
 pub fn right_event(key: Key) -> bool {
-  matches!(key, Key::Right | Key::Char('l') | Key::Ctrl('f'))
+  matches!(key, Key::Char('l') | Key::Ctrl('f'))
 }
 
 pub fn high_event(key: Key) -> bool {

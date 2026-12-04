@@ -357,6 +357,12 @@ pub struct SavedState {
   pub playlist_sorts: Option<std::collections::HashMap<String, (String, bool)>>,
   #[serde(skip_serializing_if = "Option::is_none")]
   pub experimental_playlist_covers: Option<bool>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub behavior: Option<crate::user_config::BehaviorConfig>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub spotify: Option<crate::user_config::SpotifyConfig>,
+  #[serde(skip_serializing_if = "Option::is_none")]
+  pub soloist: Option<crate::user_config::SoloistConfig>,
 }
 
 impl SavedState {
@@ -443,6 +449,9 @@ impl SavedState {
       spotify_trim_ws: Some(app.user_config.spotify.trim_working_set),
       spotify_mem_limit: Some(app.user_config.spotify.memory_limit_mb),
       experimental_playlist_covers: Some(app.user_config.behavior.experimental_playlist_covers),
+      behavior: Some(app.user_config.behavior.clone()),
+      spotify: Some(app.user_config.spotify.clone()),
+      soloist: Some(app.user_config.soloist.clone()),
     }
   }
 
@@ -466,146 +475,12 @@ impl SavedState {
       .ok()
       .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
       .unwrap_or_else(|| serde_json::json!({}));
-    if let Some(obj) = root.as_object_mut() {
-      if let Some(value) = &self.volume {
-        obj.insert("volume".to_string(), serde_json::json!(value));
+    if let (Some(obj), Ok(serde_json::Value::Object(updates))) =
+      (root.as_object_mut(), serde_json::to_value(self))
+    {
+      for (k, v) in updates {
+        obj.insert(k, v);
       }
-      if let Some(value) = &self.last_played_track {
-        obj.insert("last_played_track".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.mouse_enabled {
-        obj.insert("mouse_enabled".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.theme_preset {
-        obj.insert("theme_preset".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.shuffle {
-        obj.insert("shuffle".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.repeat {
-        obj.insert("repeat".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.track_sort {
-        obj.insert("track_sort".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.last_page {
-        obj.insert("last_page".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.seek_by_typing {
-        obj.insert("seek_by_typing".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.visualizer_mode {
-        obj.insert("visualizer_mode".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.soloist_enabled {
-        obj.insert("soloist_enabled".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.soloist_keep_running {
-        obj.insert("soloist_keep_running".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.volume_increment {
-        obj.insert("volume_increment".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.show_library {
-        obj.insert("show_library".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.show_playlists {
-        obj.insert("show_playlists".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.sidebar_minimized {
-        obj.insert("sidebar_minimized".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.sidebar_width {
-        obj.insert("sidebar_width".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.library_height {
-        obj.insert("library_height".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.music_left_pct {
-        obj.insert("music_left_pct".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.music_lyrics_pct {
-        obj.insert("music_lyrics_pct".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.music_cover_height {
-        obj.insert("music_cover_height".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.black_background {
-        obj.insert("black_background".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.show_album_column {
-        obj.insert("show_album_column".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.show_artist_column {
-        obj.insert("show_artist_column".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.show_length_column {
-        obj.insert("show_length_column".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.show_date_added_column {
-        obj.insert(
-          "show_date_added_column".to_string(),
-          serde_json::json!(value),
-        );
-      }
-      if let Some(value) = &self.enable_remove_from_playlist {
-        obj.insert(
-          "enable_remove_from_playlist".to_string(),
-          serde_json::json!(value),
-        );
-      }
-      if let Some(value) = &self.max_display_length {
-        obj.insert("max_display_length".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.dev_view {
-        obj.insert("dev_view".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.show_process_suspend {
-        obj.insert("show_process_suspend".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.desktop_notifications {
-        obj.insert(
-          "desktop_notifications".to_string(),
-          serde_json::json!(value),
-        );
-      }
-      if let Some(value) = &self.playlist_sorts {
-        obj.insert("playlist_sorts".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.enable_animations {
-        obj.insert("enable_animations".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.made_for_you_custom {
-        obj.insert("made_for_you_custom".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.spotify_auto_launch {
-        obj.insert("spotify_auto_launch".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.spotify_use_flags {
-        obj.insert("spotify_use_flags".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.spotify_suspend {
-        obj.insert("spotify_suspend".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.spotify_trim_ws {
-        obj.insert("spotify_trim_ws".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.spotify_mem_limit {
-        obj.insert("spotify_mem_limit".to_string(), serde_json::json!(value));
-      }
-      if let Some(value) = &self.experimental_playlist_covers {
-        obj.insert(
-          "experimental_playlist_covers".to_string(),
-          serde_json::json!(value),
-        );
-      }
-      if let Some(value) = &self.enable_add_to_playlist {
-        obj.insert(
-          "enable_add_to_playlist".to_string(),
-          serde_json::json!(value),
-        );
-      }
-      // dedup: earlier inserts already covered these; keep one copy above spotify
     }
     let _ = fs::write(path, root.to_string());
   }
@@ -843,6 +718,7 @@ impl<'a> Network<'a> {
       | IoEvent::SetArtistsToTable(_)
       | IoEvent::UpdateSearchLimits(_, _)
       | IoEvent::CleanCache
+      | IoEvent::FetchForYouCovers
       // Non-Spotify / background events never hit api.spotify.com rate limits.
       | IoEvent::GetCoverArt(_, _)
       | IoEvent::GetLyrics
@@ -1345,22 +1221,36 @@ impl<'a> Network<'a> {
         self.library_cache.clear();
         self.playlist_cache.clear();
         let mut app = self.app.lock().await;
+        if let Ok(mut shared) = app.playlist_cache.write() {
+          shared.clear();
+        }
         app.playlist_uri_map.clear();
+        app.set_status("Cache cleared", Some(2500));
       }
       IoEvent::RefreshPlaylists => {
+        self.app.lock().await.set_status("Refreshing playlists...", None);
         self.refresh_playlists().await;
+        self.app.lock().await.set_status("Playlists refreshed", Some(2000));
       }
       IoEvent::RefreshSavedTracks => {
+        self.app.lock().await.set_status("Refreshing liked songs...", None);
         self.refresh_saved_tracks().await;
+        self.app.lock().await.set_status("Liked songs refreshed", Some(2000));
       }
       IoEvent::RefreshSavedAlbums => {
+        self.app.lock().await.set_status("Refreshing albums...", None);
         self.refresh_saved_albums().await;
+        self.app.lock().await.set_status("Albums refreshed", Some(2000));
       }
       IoEvent::RefreshSavedShows => {
+        self.app.lock().await.set_status("Refreshing shows...", None);
         self.refresh_saved_shows().await;
+        self.app.lock().await.set_status("Shows refreshed", Some(2000));
       }
       IoEvent::RefreshPlaylistTracks(playlist_id) => {
+        self.app.lock().await.set_status("Refreshing playlist...", None);
         self.refresh_playlist_tracks(&playlist_id).await;
+        self.app.lock().await.set_status("Playlist refreshed", Some(2000));
       }
     };
 
@@ -1526,11 +1416,15 @@ impl<'a> Network<'a> {
       app.track_end_polls = 0;
     }
     app.current_playback_context = Some(c.clone());
+    if let Some(progress) = c.progress {
+      app.song_progress_ms = progress.num_milliseconds().max(0) as u128;
+    }
     if was_playing != c.is_playing {
       crate::app::emit_program_status(c.is_playing, &crate::app::now_playing_title(Some(&c)));
     }
     app.playback_known = true;
     app.instant_since_last_current_playback_poll = Instant::now();
+    app.mark_dirty();
     // Prime the playbar heart when the song changed (TTL-cached, silent).
     let now_playing = c.item.as_ref().and_then(|item| match item {
       rspotify::model::PlayableItem::Track(t) => t.id.as_ref().map(|id| id.to_string()),
@@ -1637,6 +1531,7 @@ impl<'a> Network<'a> {
   }
 
   async fn get_current_playback(&mut self) {
+    let epoch_before = self.app.lock().await.playback_cmd_epoch;
     let context = self
       .spotify
       .current_playback(
@@ -1645,17 +1540,26 @@ impl<'a> Network<'a> {
       )
       .await;
 
-    match context {
-      Ok(Some(c)) => {
-        self.apply_playback_context(c).await;
-      }
-      Ok(None) => {
-        let mut app = self.app.lock().await;
-        app.playback_known = true;
-        app.instant_since_last_current_playback_poll = Instant::now();
-      }
-      Err(e) => {
-        self.handle_error(anyhow!(e)).await;
+    let stale = {
+      let app = self.app.lock().await;
+      app.playback_cmd_epoch != epoch_before
+        || app.play_toggle_pending > 0
+        || app.seek_pending > 0
+        || app.scrubbing_playbar
+    };
+    if !stale {
+      match context {
+        Ok(Some(c)) => {
+          self.apply_playback_context(c).await;
+        }
+        Ok(None) => {
+          let mut app = self.app.lock().await;
+          app.playback_known = true;
+          app.instant_since_last_current_playback_poll = Instant::now();
+        }
+        Err(e) => {
+          self.handle_error(anyhow!(e)).await;
+        }
       }
     }
 
@@ -1706,6 +1610,9 @@ impl<'a> Network<'a> {
   /// refresh.
   async fn refresh_playlist_tracks(&mut self, playlist_id: &str) {
     self.playlist_cache.remove(playlist_id);
+    if let Ok(mut shared) = self.app.lock().await.playlist_cache.write() {
+      shared.remove(playlist_id);
+    }
     self.get_playlist_tracks(playlist_id.to_string(), 0).await;
     let mut app = self.app.lock().await;
     if app.track_table.context == Some(TrackTableContext::MadeForYou) {
@@ -1938,6 +1845,29 @@ impl<'a> Network<'a> {
       playlist_offset,
       playlist_offset > 0,
     );
+    let sidebar_snap = app.playlists.as_ref().and_then(|pls| {
+      pls
+        .items
+        .iter()
+        .find(|p| p.id.to_string() == playlist_id)
+        .map(|p| p.snapshot_id.clone())
+        .filter(|s| !s.is_empty())
+    });
+    if let Some(snap) = sidebar_snap.clone() {
+      self.playlist_cache.set_snapshot(playlist_id, snap);
+    }
+    if let Ok(mut shared) = app.playlist_cache.write() {
+      shared.update(
+        playlist_id,
+        playlist_tracks.items.clone(),
+        playlist_tracks.total,
+        playlist_offset,
+        playlist_offset > 0,
+      );
+      if let Some(snap) = sidebar_snap {
+        shared.set_snapshot(playlist_id, snap);
+      }
+    }
     self.sync_playlist_uris(&mut app);
     let touch = paint || filling;
     if playlist_offset > 0 {
@@ -2015,12 +1945,18 @@ impl<'a> Network<'a> {
     if missing.is_empty() {
       return;
     }
-    let mut fetched = Vec::new();
-    for pid in missing {
-      if let Ok((_title, Some(url))) = Self::oembed_playlist_info(&pid).await {
-        fetched.push((pid, url));
-      }
-    }
+    use futures::StreamExt as _;
+    let fetched: Vec<(String, String)> = futures::stream::iter(missing)
+      .map(|pid| async move {
+        Self::oembed_playlist_info(&pid)
+          .await
+          .ok()
+          .and_then(|(_title, url)| url.map(|u| (pid, u)))
+      })
+      .buffer_unordered(8)
+      .filter_map(|x| async move { x })
+      .collect()
+      .await;
     if fetched.is_empty() {
       return;
     }
@@ -2295,6 +2231,7 @@ impl<'a> Network<'a> {
     const MAX_TRACKS: u32 = 10_000;
     if offset >= total || offset >= MAX_TRACKS {
       let mut app = self.app.lock().await;
+      app.clear_status();
       if app.date_added_pending
         || matches!(app.track_table_sort, Some((TrackSortColumn::DateAdded, _)))
       {
@@ -2302,6 +2239,11 @@ impl<'a> Network<'a> {
       }
       return;
     }
+    self
+      .app
+      .lock()
+      .await
+      .set_status(format!("Loading playlist ({offset}/{total})..."), None);
     let Ok(pl_id) = PlaylistId::from_id_or_uri(&playlist_id) else {
       return;
     };
@@ -2333,7 +2275,14 @@ impl<'a> Network<'a> {
     for (page_off, res) in results {
       let mut final_res = res;
       if final_res.is_err() {
-        for delay_ms in [500u64, 1500, 3000] {
+        for (attempt, delay_ms) in [500u64, 1500, 3000].into_iter().enumerate() {
+          self.app.lock().await.set_status(
+            format!(
+              "Retrying playlist ({page_off}/{total}, attempt {}/3)...",
+              attempt + 1
+            ),
+            None,
+          );
           let mut waited = 0u64;
           while waited < delay_ms {
             tokio::time::sleep(std::time::Duration::from_millis(100)).await;
@@ -2398,6 +2347,9 @@ impl<'a> Network<'a> {
           self
             .playlist_cache
             .update(&playlist_id, page.items.clone(), page.total, page_off, true);
+          if let Ok(mut shared) = app.playlist_cache.write() {
+            shared.update(&playlist_id, page.items.clone(), page.total, page_off, true);
+          }
           self.sync_playlist_uris(&mut app);
           if paint_table {
             if let Some(existing) = app.playlist_tracks.as_mut() {
@@ -2437,10 +2389,17 @@ impl<'a> Network<'a> {
         .is_some_and(|p| (p.items.len() as u32) < p.total && (p.items.len() as u32) < MAX_TRACKS);
     if more {
       app.dispatch(IoEvent::LoadAllPlaylistItems(playlist_id));
-    } else if app.date_added_pending
-      || matches!(app.track_table_sort, Some((TrackSortColumn::DateAdded, _)))
-    {
-      app.materialize_date_added();
+    } else {
+      self.playlist_cache.flush_playlist(&playlist_id);
+      if let Ok(shared) = app.playlist_cache.read() {
+        shared.flush_playlist(&playlist_id);
+      }
+      app.clear_status();
+      if app.date_added_pending
+        || matches!(app.track_table_sort, Some((TrackSortColumn::DateAdded, _)))
+      {
+        app.materialize_date_added();
+      }
     }
   }
 
@@ -2691,25 +2650,6 @@ impl<'a> Network<'a> {
     self
       .set_tracks_to_table(tracks, added_at, raw_index, append)
       .await;
-
-    // Prime the liked-heart column for the rows just loaded; the check is
-    // TTL-cached in `saved_checked`, and the icon can be turned off in the
-    // gear menu so nothing is fetched when it is hidden.
-    let track_ids = playlist_track_page
-      .items
-      .iter()
-      .filter_map(|item| match item.item.as_ref() {
-        Some(PlayableItem::Track(t)) => t.id.as_ref().map(|id| id.to_string()),
-        _ => None,
-      })
-      .take(40)
-      .collect::<Vec<String>>();
-    if !track_ids.is_empty() {
-      let mut app = self.app.lock().await;
-      {
-        app.dispatch(IoEvent::CurrentUserSavedTracksContains(track_ids));
-      }
-    }
   }
 
   async fn set_tracks_to_table(

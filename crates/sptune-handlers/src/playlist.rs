@@ -82,7 +82,9 @@ pub fn handler(key: Key, app: &mut App) {
         }
         if let Some(selected_playlist) = playlists.items.get(selected_playlist_index.to_owned()) {
           let playlist_id = selected_playlist.id.to_string();
-          app.dispatch(IoEvent::GetPlaylistItems(playlist_id, app.playlist_offset));
+          let snapshot = (!selected_playlist.snapshot_id.is_empty())
+            .then_some(selected_playlist.snapshot_id.clone());
+          app.open_playlist_instant(&playlist_id, snapshot.as_deref());
         }
       };
     }

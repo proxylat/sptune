@@ -72,7 +72,7 @@ mod tests {
       Some(ActiveBlock::AlbumTracks),
     );
 
-    handler(Key::Left, &mut app);
+    handler(Key::Char('h'), &mut app);
     let current_route = app.get_current_route();
     assert_eq!(current_route.active_block, ActiveBlock::Empty);
     assert_eq!(current_route.hovered_block, ActiveBlock::Library);

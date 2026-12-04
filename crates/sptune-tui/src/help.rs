@@ -58,12 +58,12 @@ pub fn get_help_docs(key_bindings: &KeyBindings) -> Vec<Vec<String>> {
       String::from("General"),
     ],
     vec![
-      String::from("Seek backwards 5 seconds"),
+      String::from("Seek backwards 10 seconds"),
       key_bindings.seek_backwards.to_string(),
       String::from("General"),
     ],
     vec![
-      String::from("Seek forwards 5 seconds"),
+      String::from("Seek forwards 10 seconds"),
       key_bindings.seek_forwards.to_string(),
       String::from("General"),
     ],
@@ -94,7 +94,7 @@ pub fn get_help_docs(key_bindings: &KeyBindings) -> Vec<Vec<String>> {
     ],
     vec![
       String::from("Move selection left"),
-      String::from("h | <Left Arrow Key> | <Ctrl+b>"),
+      String::from("h | <Ctrl+b>"),
       String::from("General"),
     ],
     vec![
@@ -109,7 +109,7 @@ pub fn get_help_docs(key_bindings: &KeyBindings) -> Vec<Vec<String>> {
     ],
     vec![
       String::from("Move selection right"),
-      String::from("l | <Right Arrow Key> | <Ctrl+f>"),
+      String::from("l | <Ctrl+f>"),
       String::from("General"),
     ],
     vec![

@@ -523,6 +523,15 @@ of the app. Beware that this comes at a CPU cost!",
     if let Some(v) = saved.experimental_playlist_covers {
       user_config.behavior.experimental_playlist_covers = v;
     }
+    if let Some(b) = saved.behavior.clone() {
+      user_config.behavior = b;
+    }
+    if let Some(s) = saved.spotify.clone() {
+      user_config.spotify = s;
+    }
+    if let Some(s) = saved.soloist.clone() {
+      user_config.soloist = s;
+    }
   }
 
   // Initialise app state
@@ -574,6 +583,35 @@ of the app. Beware that this comes at a CPU cost!",
     }
     if let Some(custom) = saved.made_for_you_custom.take() {
       app_guard.made_for_you_custom = custom;
+    }
+    {
+      let mut lib_cache = sptune_core::library_cache::LibraryCache::new();
+      lib_cache.ensure_loaded();
+      if let Some((maps, _)) =
+        lib_cache.get_typed::<std::collections::HashMap<String, String>>("for_you_covers")
+      {
+        if let Some(cached) = maps.into_iter().next() {
+          for (k, v) in cached {
+            app_guard.for_you_playlist_covers.entry(k).or_insert(v);
+          }
+        }
+      }
+      if let Some((saved_tracks, _)) =
+        lib_cache.get_typed::<rspotify::model::SavedTrack>("saved_tracks")
+      {
+        for st in saved_tracks {
+          if let Some(id) = st.track.id {
+            app_guard.liked_song_ids_set.insert(id.to_string());
+          }
+        }
+      }
+      let missing_any = app_guard
+        .made_for_you_custom
+        .iter()
+        .any(|(_, pid)| !app_guard.for_you_playlist_covers.contains_key(pid));
+      if missing_any {
+        app_guard.dispatch(IoEvent::FetchForYouCovers);
+      }
     }
     if let Some(uri) = saved.last_played_track.take() {
       app_guard.saved_last_track = Some(uri);

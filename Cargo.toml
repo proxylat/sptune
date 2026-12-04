@@ -32,7 +32,7 @@ wasapi = "0.27.0"
 win-gsmtc = "0.1"
 libpulse-binding = "2.30.1"
 libpulse-simple-binding = "2.29.0"
-zbus = { version = "6.4.0", default-features = false, features = ["tokio", "proxy", "service"] }
+zbus = { version = "6.6.0", default-features = false, features = ["tokio", "proxy", "service"] }
 sptune-core = { path = "crates/sptune-core" }
 sptune-tui = { path = "crates/sptune-tui" }
 sptune-handlers = { path = "crates/sptune-handlers" }

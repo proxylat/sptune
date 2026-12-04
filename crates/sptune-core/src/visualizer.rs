@@ -405,17 +405,20 @@ impl VizState {
       self.hue = (self.hue + dt * (0.06 + bass * 0.08)) % 1.0;
 
       if self.mode == VizMode::Cusp {
-        let target_env = (0.65 * bass + 0.35 * self.flux.min(1.0)).clamp(0.0, 1.0);
+        let target_env = (0.60 * bass + 0.40 * self.flux.min(1.0)).clamp(0.0, 1.0);
         if target_env > self.cusp_bass_env {
-          self.cusp_bass_env += 0.55 * (target_env - self.cusp_bass_env);
+          self.cusp_bass_env += 0.65 * (target_env - self.cusp_bass_env);
         } else {
-          self.cusp_bass_env = self.cusp_bass_env * 0.84 + 0.16 * target_env;
+          self.cusp_bass_env = self.cusp_bass_env * 0.82 + 0.18 * target_env;
         }
         self.cusp_since_beat += dt;
-        let beat_hit = (self.flux > 0.20 || (bass > 0.55 && self.cusp_since_beat >= self.cusp_beat_period))
-          && self.cusp_since_beat >= 0.28;
-        if beat_hit {
-          self.cusp_beat_period = self.cusp_since_beat.clamp(0.30, 1.20);
+        let strong_onset = self.flux > 0.14 && self.cusp_since_beat >= 0.26;
+        let periodic_beat = bass > 0.25 && self.cusp_since_beat >= self.cusp_beat_period;
+        if strong_onset {
+          self.cusp_beat_period = self.cusp_since_beat.clamp(0.32, 0.90);
+          self.cusp_since_beat = 0.0;
+          self.cusp_beat_phase = 0.0;
+        } else if periodic_beat {
           self.cusp_since_beat = 0.0;
           self.cusp_beat_phase = 0.0;
         } else {

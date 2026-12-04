@@ -22,17 +22,24 @@ done
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/perf-out/$(date +%Y%m%d-%H%M%S)-lab}"
 mkdir -p "$OUT_DIR/bare"
 
+for tool in perf inferno-collapse-perf inferno-flamegraph valgrind strace curl; do
+  if ! command -v "$tool" >/dev/null 2>&1; then
+    echo "ERROR: required lab tool missing: $tool" >&2
+    exit 1
+  fi
+done
+
 PARANOID=$(cat /proc/sys/kernel/perf_event_paranoid 2>/dev/null || echo 2)
 PMU_STATE="locked"
-if [ "$PARANOID" -le 1 ] 2>/dev/null && command -v perf >/dev/null 2>&1; then
+if [ "$PARANOID" -le 1 ] 2>/dev/null; then
   PMU_STATE="unlocked"
   echo "PMU unlocked (perf_event_paranoid=$PARANOID) — hardware cycles/IPC/cache-misses enabled."
   perf stat -x, -e cycles,instructions,cache-misses,branch-misses,context-switches \
     -o "$OUT_DIR/perf-stat.csv" \
-    -- bash "$REPO_ROOT/perf/run-perf.sh" --mode lab --out "$OUT_DIR" --skip-tests
+    -- bash "$REPO_ROOT/perf/run-perf.sh" --mode lab --out "$OUT_DIR"
 else
   echo "PMU locked (perf_event_paranoid=$PARANOID) — unlock with: sudo sysctl kernel.perf_event_paranoid=1 kernel.kptr_restrict=0"
-  bash "$REPO_ROOT/perf/run-perf.sh" --mode lab --out "$OUT_DIR" --skip-tests
+  bash "$REPO_ROOT/perf/run-perf.sh" --mode lab --out "$OUT_DIR"
 fi
 
 cat >"$OUT_DIR/meta.json" <<EOF
@@ -42,40 +49,34 @@ EOF
 BIN="$REPO_ROOT/target/release/sptune"
 
 # Native SVG flamegraph via perf + inferno
-if command -v perf >/dev/null 2>&1 && command -v inferno-collapse-perf >/dev/null 2>&1 && command -v inferno-flamegraph >/dev/null 2>&1; then
-  echo "Capturing native perf + inferno SVG flamegraph..."
-  if perf record -F 99 -g --call-graph dwarf -e task-clock -o "$OUT_DIR/bare/perf.data" -- "$BIN" --version >/dev/null 2>&1; then
-    perf script -i "$OUT_DIR/bare/perf.data" 2>/dev/null | inferno-collapse-perf >"$OUT_DIR/bare/stacks.folded" || true
-    if [ -s "$OUT_DIR/bare/stacks.folded" ]; then
-      inferno-flamegraph --title "sptune CPU Flamegraph" <"$OUT_DIR/bare/stacks.folded" >"$OUT_DIR/bare/flamegraph.svg" || true
-      PREV=$(ls -1dt "$REPO_ROOT"/perf-out/*-lab/bare/stacks.folded 2>/dev/null | grep -v "$OUT_DIR" | head -1 || true)
-      if [ -n "$PREV" ] && command -v inferno-diff-folded >/dev/null 2>&1; then
-        inferno-diff-folded "$PREV" "$OUT_DIR/bare/stacks.folded" | inferno-flamegraph --title "sptune Diff Flamegraph" >"$OUT_DIR/bare/flamegraph-diff.svg" || true
-      fi
+echo "Capturing native perf + inferno SVG flamegraph..."
+if perf record -F 99 -g --call-graph dwarf -e task-clock -o "$OUT_DIR/bare/perf.data" -- "$BIN" --version >/dev/null 2>&1; then
+  perf script -i "$OUT_DIR/bare/perf.data" 2>/dev/null | inferno-collapse-perf >"$OUT_DIR/bare/stacks.folded"
+  if [ -s "$OUT_DIR/bare/stacks.folded" ]; then
+    inferno-flamegraph --title "sptune CPU Flamegraph" <"$OUT_DIR/bare/stacks.folded" >"$OUT_DIR/bare/flamegraph.svg"
+    PREV=$(ls -1dt "$REPO_ROOT"/perf-out/*-lab/bare/stacks.folded 2>/dev/null | grep -v "$OUT_DIR" | head -1 || true)
+    if [ -n "$PREV" ] && command -v inferno-diff-folded >/dev/null 2>&1; then
+      inferno-diff-folded "$PREV" "$OUT_DIR/bare/stacks.folded" | inferno-flamegraph --title "sptune Diff Flamegraph" >"$OUT_DIR/bare/flamegraph-diff.svg"
     fi
   fi
 fi
 
 # Peak heap profile via valgrind --tool=massif (+ ms_print)
-if command -v valgrind >/dev/null 2>&1; then
-  echo "Running valgrind --tool=massif..."
-  valgrind --tool=massif --massif-out-file="$OUT_DIR/bare/massif.out" \
-    "$BIN" --version >"$OUT_DIR/bare/massif.log" 2>&1 || true
-  command -v ms_print >/dev/null 2>&1 && ms_print "$OUT_DIR/bare/massif.out" >"$OUT_DIR/bare/massif.txt" 2>&1 || true
+echo "Running valgrind --tool=massif..."
+valgrind --tool=massif --massif-out-file="$OUT_DIR/bare/massif.out" \
+  "$BIN" --version >"$OUT_DIR/bare/massif.log" 2>&1
+command -v ms_print >/dev/null 2>&1 && ms_print "$OUT_DIR/bare/massif.out" >"$OUT_DIR/bare/massif.txt" 2>&1
 
-  if [ "$WITH_DHAT" -eq 1 ]; then
-    echo "Running valgrind --tool=dhat..."
-    valgrind --tool=dhat --dhat-out-file="$OUT_DIR/bare/dhat.out" \
-      "$BIN" --version >"$OUT_DIR/bare/dhat.log" 2>&1 || true
-  fi
+if [ "$WITH_DHAT" -eq 1 ]; then
+  echo "Running valgrind --tool=dhat..."
+  valgrind --tool=dhat --dhat-out-file="$OUT_DIR/bare/dhat.out" \
+    "$BIN" --version >"$OUT_DIR/bare/dhat.log" 2>&1
 fi
 
 # Syscall histogram via strace -c
-if command -v strace >/dev/null 2>&1; then
-  strace -c -f -o "$OUT_DIR/bare/strace-summary.txt" "$BIN" --version >/dev/null 2>&1 || true
-fi
+strace -c -f -o "$OUT_DIR/bare/strace-summary.txt" "$BIN" --version >/dev/null 2>&1
 
-# Optional rootless bpftrace (off-CPU sched_switch + TCP connect)
+# Privilege-gated rootless bpftrace (off-CPU sched_switch + TCP connect)
 if command -v bpftrace >/dev/null 2>&1 && { [ "$(id -u)" -eq 0 ] || getcap "$(command -v bpftrace)" 2>/dev/null | grep -q cap_bpf; }; then
   timeout --preserve-status -s INT 5 bpftrace -e '
     tracepoint:sched:sched_switch { if (args->prev_state != 0) { @offcpu[args->prev_comm] = count(); } }
@@ -84,8 +85,8 @@ if command -v bpftrace >/dev/null 2>&1 && { [ "$(id -u)" -eq 0 ] || getcap "$(co
 fi
 
 # Audio & network probes
-bash "$REPO_ROOT/perf/linux/audio-probe.sh" >"$OUT_DIR/audio-probe.json" 2>/dev/null || true
-bash "$REPO_ROOT/perf/linux/net-probe.sh" >"$OUT_DIR/net-probe.json" 2>/dev/null || true
+bash "$REPO_ROOT/perf/linux/audio-probe.sh" >"$OUT_DIR/audio-probe.json"
+bash "$REPO_ROOT/perf/linux/net-probe.sh" >"$OUT_DIR/net-probe.json"
 
 python3 "$REPO_ROOT/perf/summarize.py" "$OUT_DIR" --criterion-dir "$REPO_ROOT/target/criterion"
 python3 "$REPO_ROOT/perf/delta.py" "$OUT_DIR/perf-summary.json" "$REPO_ROOT/perf/baselines/lab-linux.json" --mode lab

@@ -1198,15 +1198,15 @@ fn flush_crt_dual(
   }
 }
 
-fn draw_crt_graticule(
+fn draw_crt_graticule_at(
   buf: &mut ratatui::buffer::Buffer,
   inner: Rect,
   truecolor: bool,
-  crt_bg: (u8, u8, u8),
-  grid_rgb: (u8, u8, u8),
-  axis_rgb: (u8, u8, u8),
+  colors: [(u8, u8, u8); 3],
   with_arrows: bool,
-) {
+  axis_y_pct: u16,
+) -> u16 {
+  let [crt_bg, grid_rgb, axis_rgb] = colors;
   let bg_style = if truecolor {
     Style::default().bg(ratatui::style::Color::Rgb(crt_bg.0, crt_bg.1, crt_bg.2))
   } else {
@@ -1222,8 +1222,13 @@ fn draw_crt_graticule(
   } else {
     Style::default().fg(ratatui::style::Color::DarkGray)
   };
+  let arrow_style = if truecolor {
+    bg_style.fg(ratatui::style::Color::Rgb(245, 255, 248))
+  } else {
+    Style::default().fg(ratatui::style::Color::White)
+  };
   let mid_x = inner.x + inner.width / 2;
-  let mid_y = inner.y + inner.height / 2;
+  let mid_y = inner.y + ((inner.height * axis_y_pct) / 100).min(inner.height.saturating_sub(1));
   let gx_step = (inner.width / 6).max(6);
   let gy_step = (inner.height / 4).max(3);
   for y in inner.y..inner.y + inner.height {
@@ -1239,15 +1244,15 @@ fn draw_crt_graticule(
         c.set_symbol("┼").set_style(axis_style);
       } else if on_mx {
         if with_arrows && y == inner.y {
-          c.set_symbol("▲").set_style(axis_style);
+          c.set_symbol("▲").set_style(arrow_style);
         } else {
-          c.set_symbol("┆").set_style(axis_style);
+          c.set_symbol("│").set_style(axis_style);
         }
       } else if on_my {
         if with_arrows && x + 1 == inner.x + inner.width {
-          c.set_symbol("▶").set_style(axis_style);
+          c.set_symbol("▶").set_style(arrow_style);
         } else {
-          c.set_symbol("┄").set_style(axis_style);
+          c.set_symbol("─").set_style(axis_style);
         }
       } else if on_gx && on_gy {
         c.set_symbol("┼").set_style(grid_style);
@@ -1260,6 +1265,32 @@ fn draw_crt_graticule(
       }
     }
   }
+  mid_y
+}
+
+fn draw_crt_graticule(
+  buf: &mut ratatui::buffer::Buffer,
+  inner: Rect,
+  truecolor: bool,
+  crt_bg: (u8, u8, u8),
+  grid_rgb: (u8, u8, u8),
+  axis_rgb: (u8, u8, u8),
+  with_arrows: bool,
+) {
+  draw_crt_graticule_at(
+    buf,
+    inner,
+    truecolor,
+    [crt_bg, grid_rgb, axis_rgb],
+    with_arrows,
+    50,
+  );
+}
+
+fn beat_scale(bass: f32, flux: f32) -> f32 {
+  let b = bass.clamp(0.0, 1.0);
+  let f = flux.clamp(0.0, 1.0);
+  (0.42 + 0.44 * b + 0.24 * f).clamp(0.38, 1.0)
 }
 
 /// Calm, slow-breathing organic XY vector curve on a dark background.
@@ -1289,8 +1320,9 @@ fn draw_crt_vector(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
   let cx = (w * 2) as f32 * 0.5;
   let cy = (h * 4) as f32 * 0.5;
   let gain = (1.15 + 0.75 * bass).clamp(1.1, 2.0);
-  let rx = cx * 0.76;
-  let ry = cy * 0.78;
+  let bs = beat_scale(bass, app.visualizer.flux);
+  let rx = cx * (0.94 * bs);
+  let ry = cy * (0.94 * bs);
   VIZ_SCRATCH.with(|cell| {
     let mut sc = cell.borrow_mut();
     sc.prepare_crt(w, h, 0.86, crate::visualizer::VizMode::Vector);
@@ -1305,7 +1337,7 @@ fn draw_crt_vector(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
         + wave[(idx + 4) % n]
         + wave[(idx + 6) % n])
         * 0.25;
-      let r = 0.55 + 0.25 * bass + 0.18 * mid * (2.0 * th + t).sin() + 0.22 * (w0 * gain).tanh();
+      let r = 0.58 + 0.22 * mid * (2.0 * th + t).sin() + 0.22 * (w0 * gain).tanh();
       let x0 = r * th.cos();
       let y0 = r * th.sin() * (0.72 + 0.16 * (t * 0.7).cos());
       let px = (cx + (x0 * cos_r - y0 * sin_r) * rx).round() as isize;
@@ -1332,7 +1364,8 @@ fn draw_crt_mandala(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
   let rot = app.visualizer.phase;
   let cx = (w * 2) as f32 * 0.5;
   let cy = (h * 4) as f32 * 0.5;
-  let r_base = cx.min(cy) * 0.86;
+  let bs = beat_scale(bass, app.visualizer.flux);
+  let r_base = cx.min(cy) * bs;
   let wave = app.visualizer.wave_smooth();
   const STEPS: usize = 120;
   let rgb = app
@@ -1352,12 +1385,11 @@ fn draw_crt_mandala(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
       let theta = (s as f32 / STEPS as f32) * std::f32::consts::TAU;
       let wv = wave[s * wave.len() / STEPS];
       let r = r_base
-        * (0.30
-          + 0.42 * bass
-          + 0.22 * mid * (6.0 * (theta - rot)).cos()
-          + 0.14 * high * (12.0 * (theta + rot)).cos()
-          + 0.08 * wv)
-          .clamp(0.05, 1.0);
+        * (0.55
+          + 0.25 * mid * (6.0 * (theta - rot)).cos()
+          + 0.15 * high * (12.0 * (theta + rot)).cos()
+          + 0.10 * wv)
+          .clamp(0.08, 1.0);
       let (st, ct) = theta.sin_cos();
       let px = (cx + r * ct).round() as isize;
       let py = (cy + r * st).round() as isize;
@@ -1472,7 +1504,8 @@ fn draw_crt_snowflake(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App)
   let rot = app.visualizer.phase;
   let cx = (w * 2) as f32 * 0.5;
   let cy = (h * 4) as f32 * 0.5;
-  let rad = cx.min(cy) * (0.52 + 0.44 * bass + 0.12 * app.visualizer.flux.min(1.0));
+  let bs = beat_scale(bass, app.visualizer.flux);
+  let rad = cx.min(cy) * (0.98 * bs);
   let wave = app.visualizer.wave_smooth();
   let pt = |angle: f32, r_norm: f32, shimmer: f32| -> (isize, isize) {
     let (s, c) = (angle + rot).sin_cos();
@@ -1543,10 +1576,9 @@ fn smoothstep_f32(e0: f32, e1: f32, x: f32) -> f32 {
   t * t * (3.0 - 2.0 * t)
 }
 
-/// `oscilloscope_beat_sync` beat-synced CRT cusp oscilloscope:
-/// `y = exp(-9.0 * u)` with 3-stage beat drop retraction, descending lightning-ray
-/// bolt, intensity-scaled symmetric wing arch above X-axis, 30% phosphor
-/// persistence, cycling neon halo (`320° -> 150°`), and graticule grid.
+/// Beat-synced CRT cusp oscilloscope: symmetric exponential cusp strictly above
+/// the X-axis with beat-drop retraction, descending lightning-ray bolt,
+/// intense-beat wing arch, 30% phosphor persistence, and cycling neon halo.
 fn draw_crt_cusp(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
   let w = inner.width as usize;
   let h = inner.height as usize;
@@ -1558,7 +1590,14 @@ fn draw_crt_cusp(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
   let halo_rgb = hsv_rgb(app.visualizer.cusp_hue_deg / 360.0, 0.88, 1.0);
   let grid_rgb = (18, 42, 24);
   let axis_rgb = (halo_rgb.0 / 2, halo_rgb.1 / 2, halo_rgb.2 / 2);
-  draw_crt_graticule(buf, inner, truecolor, crt_bg, grid_rgb, axis_rgb, true);
+  let axis_row = draw_crt_graticule_at(
+    buf,
+    inner,
+    truecolor,
+    [crt_bg, grid_rgb, axis_rgb],
+    true,
+    58,
+  );
 
   let energy = app.visualizer.cusp_bass_env.clamp(0.0, 1.0);
   let f = app.visualizer.cusp_beat_phase.clamp(0.0, 0.999);
@@ -1578,20 +1617,21 @@ fn draw_crt_cusp(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
   let px_w = w * 2;
   let px_h = h * 4;
   let cx = (px_w as f32) * 0.5;
-  let cy = (px_h as f32) * 0.56;
+  let axis_py = ((axis_row - inner.y) * 4 + 2) as f32;
+  let baseline_y = axis_py - ((px_h as f32) * 0.10).max(6.0);
   let axis_half_x = (px_w as f32) * 0.42;
   let axis_top_y = (px_h as f32) * 0.12;
-  let peak_h = (cy - axis_top_y - 2.0).max(4.0);
-  let baseline_offset = ((px_h as f32) * 0.06).max(2.0);
+  let peak_h = (baseline_y - axis_top_y - 2.0).max(4.0);
+  let intense = ((energy - 0.50) / 0.50).clamp(0.0, 1.0);
   let arch_height =
-    peak_h * (0.14 + 0.26 * energy) * (0.65 + 0.35 * beat_wave_pulse) * horiz_presence;
+    peak_h * 0.36 * (intense * intense) * (0.55 + 0.45 * beat_wave_pulse) * horiz_presence;
 
   const N_PTS: usize = 100;
   let end_idx = (sweep_u * (N_PTS - 1) as f32).round() as usize;
 
   VIZ_SCRATCH.with(|cell| {
     let mut sc = cell.borrow_mut();
-    sc.prepare_crt(w, h, 0.70, crate::visualizer::VizMode::Cusp);
+    sc.prepare_crt(w, h, 0.30, crate::visualizer::VizMode::Cusp);
     if end_idx >= 1 {
       let body_e = if is_descending { 0.62 } else { 0.88 };
       let ray_len = ((N_PTS as f32 * (0.24 - 0.08 * ray_progress)).round() as usize).max(4);
@@ -1603,9 +1643,8 @@ fn draw_crt_cusp(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
         let u = k as f32 / (N_PTS - 1) as f32;
         let curve_y = (-9.0 * u).exp();
         let bell_arch = (-((u - 0.70) / 0.17).powi(2)).exp();
-        let valley_mask = smoothstep_f32(0.15, 0.35, u);
-        let wing_wave = bell_arch * arch_height - 2.0 * horiz_presence * valley_mask;
-        let mut py_f = ((cy - baseline_offset) - curve_y * peak_h - wing_wave).min(cy - 2.0);
+        let wing_wave = bell_arch * arch_height;
+        let mut py_f = (baseline_y - curve_y * peak_h - wing_wave).min(axis_py - 5.0);
         let in_ray = is_descending && end_idx > 4 && k >= ray_start;
         if in_ray {
           let frac = (k - ray_start) as f32 / (end_idx - ray_start).max(1) as f32;
@@ -1614,7 +1653,7 @@ fn draw_crt_cusp(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
             + (k as f32 * 3.7 - t_sec * 24.0).cos())
             * 0.8
             * env;
-          py_f = (py_f + jit).min(cy - 2.0);
+          py_f = (py_f + jit).min(axis_py - 5.0);
         }
         let py = py_f.round() as isize;
         let dx = u * axis_half_x;
@@ -1631,7 +1670,7 @@ fn draw_crt_cusp(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
         prev_l = Some((px_l, py));
       }
     } else {
-      let apex_y = ((cy - baseline_offset) - peak_h).round() as isize;
+      let apex_y = (baseline_y - peak_h).round() as isize;
       sc.plot_crt(cx.round() as isize, apex_y, 1.0);
     }
     flush_crt_dual(buf, inner, &sc, (225, 255, 235), halo_rgb, crt_bg, truecolor);
@@ -1661,28 +1700,34 @@ fn draw_crt_lissajous(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App)
   let truecolor = app.user_config.terminal.truecolor;
   let crt_bg = (2u8, 6u8, 6u8);
   draw_crt_graticule(buf, inner, truecolor, crt_bg, (14, 38, 36), (22, 62, 58), false);
-  let (bass, mid, _) = crt_bass_mid_high(app);
+  let (bass, mid, high) = crt_bass_mid_high(app);
+  let wave = app.visualizer.wave_smooth();
+  let bs = beat_scale(bass, app.visualizer.flux);
   let cx = (w * 2) as f32 * 0.5;
   let cy = (h * 4) as f32 * 0.5;
-  let rx = cx * (0.76 + 0.16 * bass);
-  let ry = cy * (0.78 + 0.16 * bass);
-  let t = app.visualizer.time as f32;
-  let rot = t * 0.5 + 0.6;
+  let rx = cx * (0.94 * bs);
+  let ry = cy * (0.94 * bs);
+  let rot = app.visualizer.phase * 0.65 + 0.6;
   let (sr, cr) = rot.sin_cos();
-  let petals = 5.0 + (mid * 3.0).round();
+  let petals = 5.0;
 
   VIZ_SCRATCH.with(|cell| {
     let mut sc = cell.borrow_mut();
     sc.prepare_crt(w, h, 0.85, crate::visualizer::VizMode::Lissajous);
     const STEPS: usize = 160;
     for layer in 0..4 {
-      let delta = layer as f32 * 0.35 + t * 0.8;
+      let delta = layer as f32 * (0.35 + 0.20 * mid) + app.visualizer.phase;
       let scale = 1.0 - layer as f32 * 0.10;
-      let energy = if layer == 0 { 0.95 } else { 0.55 - layer as f32 * 0.08 };
+      let energy = if layer == 0 {
+        (0.75 + 0.25 * bass).clamp(0.75, 1.0)
+      } else {
+        (0.45 + 0.20 * mid - layer as f32 * 0.06).clamp(0.25, 0.90)
+      };
       let mut prev: Option<(isize, isize)> = None;
       for s in 0..=STEPS {
         let th = (s as f32 / STEPS as f32) * std::f32::consts::TAU;
-        let r = (petals * th + delta).sin();
+        let wv = wave[(s * wave.len() / STEPS) % wave.len()];
+        let r = (petals * th + delta).sin() + 0.14 * wv * (0.35 + high);
         let x0 = r * th.cos() * scale;
         let y0 = r * th.sin() * scale * 0.62;
         let px = (cx + (x0 * cr - y0 * sr) * rx).round() as isize;
@@ -1708,10 +1753,11 @@ fn draw_crt_vortex(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
   let crt_bg = (3u8, 6u8, 2u8);
   draw_crt_graticule(buf, inner, truecolor, crt_bg, (18, 36, 14), (30, 58, 22), false);
   let (bass, mid, _) = crt_bass_mid_high(app);
+  let bs = beat_scale(bass, app.visualizer.flux);
   let cx = (w * 2) as f32 * 0.5;
   let cy = (h * 4) as f32 * 0.5;
-  let rad = cx.min(cy) * (0.82 + 0.14 * bass);
-  let rot = app.visualizer.time as f32;
+  let rad = cx.min(cy) * (0.96 * bs);
+  let rot = app.visualizer.phase;
 
   VIZ_SCRATCH.with(|cell| {
     let mut sc = cell.borrow_mut();
@@ -1755,9 +1801,10 @@ fn draw_crt_torus(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
   let crt_bg = (6u8, 3u8, 1u8);
   draw_crt_graticule(buf, inner, truecolor, crt_bg, (38, 22, 10), (62, 34, 16), false);
   let (bass, mid, _) = crt_bass_mid_high(app);
+  let bs = beat_scale(bass, app.visualizer.flux);
   let cx = (w * 2) as f32 * 0.5;
   let cy = (h * 4) as f32 * 0.5;
-  let scale = cx.min(cy) * (0.48 + 0.12 * bass);
+  let scale = cx.min(cy) * (0.62 * bs);
   let r_maj = 1.15f32;
   let r_min = 0.52 + 0.22 * mid;
   let t = app.visualizer.time as f32;
@@ -1806,10 +1853,11 @@ fn draw_crt_prism(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
   let crt_bg = (2u8, 7u8, 4u8);
   draw_crt_graticule(buf, inner, truecolor, crt_bg, (14, 38, 24), (24, 62, 38), false);
   let (bass, mid, _) = crt_bass_mid_high(app);
+  let bs = beat_scale(bass, app.visualizer.flux);
   let cx = (w * 2) as f32 * 0.5;
   let cy = (h * 4) as f32 * 0.5;
-  let scale = cx.min(cy) * (0.78 + 0.14 * bass);
-  let rot = app.visualizer.time as f32;
+  let scale = cx.min(cy) * (0.94 * bs);
+  let rot = app.visualizer.phase;
   let tilt = 0.52f32;
   let (st, ct) = tilt.sin_cos();
   let pinch = 0.28 + 0.22 * mid;
@@ -1852,15 +1900,17 @@ fn draw_crt_fibonacci(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App)
   let truecolor = app.user_config.terminal.truecolor;
   let crt_bg = (6u8, 4u8, 1u8);
   draw_crt_graticule(buf, inner, truecolor, crt_bg, (38, 24, 10), (62, 38, 16), false);
-  let (bass, mid, _) = crt_bass_mid_high(app);
+  let (bass, mid, high) = crt_bass_mid_high(app);
+  let wave = app.visualizer.wave_smooth();
+  let bs = beat_scale(bass, app.visualizer.flux);
   let cx = (w * 2) as f32 * 0.5;
   let cy = (h * 4) as f32 * 0.5;
-  let rx = cx * (0.50 + 0.10 * bass);
-  let ry = cy * (0.50 + 0.10 * bass);
+  let rx = cx * (0.88 * bs);
+  let ry = cy * (0.88 * bs);
   let tilt = -0.34f32;
   let (st, ct) = tilt.sin_cos();
-  let flat = 0.36 + 0.14 * mid;
-  let rot = (app.visualizer.time as f32) * 1.4;
+  let flat = 0.36 + 0.18 * mid;
+  let rot = app.visualizer.phase * 1.5;
 
   VIZ_SCRATCH.with(|cell| {
     let mut sc = cell.borrow_mut();
@@ -1872,13 +1922,18 @@ fn draw_crt_fibonacci(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App)
       let mut prev: Option<(isize, isize)> = None;
       for s in 0..=STEPS {
         let t = s as f32 / STEPS as f32;
+        let wv = wave[(s * wave.len() / STEPS) % wave.len()];
         let theta = t * std::f32::consts::TAU * 4.5 + rot + arm_off;
-        let r = t;
+        let r = (t + 0.08 * wv * (0.3 + high)).clamp(0.0, 1.1);
         let x0 = r * theta.cos();
         let y0 = r * theta.sin() * flat;
         let px = (cx + (x0 * ct - y0 * st) * rx).round() as isize;
         let py = (cy + (x0 * st + y0 * ct) * ry).round() as isize;
-        let energy = if t < 0.18 { 1.0 } else { 0.45 + (1.0 - t) * 0.40 };
+        let energy = if t < 0.18 {
+          (0.85 + 0.15 * app.visualizer.flux).clamp(0.85, 1.0)
+        } else {
+          0.45 + (1.0 - t) * 0.40
+        };
         if let Some((lx, ly)) = prev {
           sc.line_crt(lx, ly, px, py, energy);
         }
