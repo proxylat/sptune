@@ -738,7 +738,7 @@ fn capture_loop(
 
 /// Low-pass-filtered rising zero-crossing trigger + peak normalization for a
 /// steady PCM `Trace` (locks onto bass fundamental rather than hi-hat noise).
-#[cfg(any(target_os = "linux", test))]
+#[cfg(target_os = "linux")]
 fn trigger_wave(samples: &[f32]) -> [f32; VIZ_WAVE_LEN] {
   let mut out = [0.0f32; VIZ_WAVE_LEN];
   if samples.len() < VIZ_WAVE_LEN + 8 {

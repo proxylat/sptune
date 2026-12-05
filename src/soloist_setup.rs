@@ -8,12 +8,16 @@
 use crate::client_creds::ClientConfig;
 use crate::platform::soloist::{binary_found, DOWNLOADS_URL};
 use crate::user_config::UserConfig;
-use anyhow::{Context, Result};
+#[cfg(target_os = "linux")]
+use anyhow::Context;
+use anyhow::Result;
 use std::io::{stdin, Write};
+#[cfg(target_os = "linux")]
 use std::path::PathBuf;
 
 pub const API_KEY_DASHBOARD_URL: &str = "https://developer.spotify.com/dashboard/soloist";
 
+#[cfg(any(target_os = "linux", test))]
 fn suffix_for_arch(arch: &str) -> Option<&'static str> {
   match arch {
     "x86_64" => Some("x86_64"),
@@ -40,6 +44,7 @@ fn prompt_yes(label: &str) -> Result<bool> {
 
 /// `~/.local/bin` when it is on PATH, else `~/.config/sptune/bin` (with a
 /// `needs_binary_path` flag so the caller auto-fills `soloist.binary_path`).
+#[cfg(target_os = "linux")]
 fn install_dir() -> (PathBuf, bool) {
   if let Some(home) = dirs::home_dir() {
     let local_bin = home.join(".local").join("bin");
@@ -55,6 +60,7 @@ fn install_dir() -> (PathBuf, bool) {
 
 /// Download the Soloist tarball from Spotify's CDN and extract the single
 /// `soloist` binary into the install dir. Returns the binary path.
+#[cfg(target_os = "linux")]
 async fn auto_install() -> Result<Option<PathBuf>> {
   let Some(suffix) = suffix_for_arch(std::env::consts::ARCH) else {
     println!(
@@ -148,7 +154,10 @@ pub async fn run_setup(
   };
 
   // Binary: manual download page first, auto-install on consent.
+  #[cfg(target_os = "linux")]
   let mut binary_path = user_config.soloist.binary_path.clone();
+  #[cfg(not(target_os = "linux"))]
+  let binary_path = user_config.soloist.binary_path.clone();
   if !binary_found(&user_config.soloist) {
     println!(
       "\nDownload the Soloist binary (per-user, do not redistribute) from {}\nBuilds expire after 90 days — re-download when it stops starting.",
