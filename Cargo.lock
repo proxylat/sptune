@@ -2269,9 +2269,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.154"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e7e9cc8b1b85264074fbcc02a88680c4096b1e47df8f739dceb03bf482f04bd6"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "itoa",
  "memchr",
@@ -2402,7 +2402,7 @@ dependencies = [
 
 [[package]]
 name = "sptune"
-version = "3.0.0"
+version = "3.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2428,7 +2428,7 @@ dependencies = [
 
 [[package]]
 name = "sptune-core"
-version = "3.0.0"
+version = "3.1.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2457,7 +2457,7 @@ dependencies = [
 
 [[package]]
 name = "sptune-handlers"
-version = "3.0.0"
+version = "3.1.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2473,7 +2473,7 @@ dependencies = [
 
 [[package]]
 name = "sptune-tui"
-version = "3.0.0"
+version = "3.1.1"
 dependencies = [
  "chrono",
  "crossterm",
@@ -3062,9 +3062,9 @@ dependencies = [
 
 [[package]]
 name = "webpki-roots"
-version = "1.0.9"
+version = "1.0.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7dcd9d09a39985f5344844e66b0c530a33843579125f23e21e9f0f220850f22a"
+checksum = "7265c9301c16a8711c992c2d8da90ee77ef54b1ed51482d6dfeb00dc756b1297"
 dependencies = [
  "rustls-pki-types",
 ]
