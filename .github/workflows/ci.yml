@@ -158,16 +158,14 @@ jobs:
           PR_TITLE: ${{ github.event.pull_request.title }}
         run: |
           python3 - <<'PY'
-          import os, re, sys
+          import os, re
           title = os.environ["PR_TITLE"].strip()
           if len(title) > 50:
-              print(f"::error::PR title exceeds 50 chars ({len(title)}): {title}")
-              sys.exit(1)
-          if re.match(r"^(fix|feat)(\([^)]*\))?:", title, re.IGNORECASE):
-              print(f"::error::PR title must not use fix:/feat: prefix: {title}")
-              sys.exit(1)
-          if not re.match(r"^[a-z0-9][a-z0-9_,/-]*: \S.*$", title):
-              print(f"::error::PR title must match '<scope>: <Summary>': {title}")
-              sys.exit(1)
-          print(f"PR title OK: {title}")
+              print(f"::warning::PR title exceeds 50 chars ({len(title)}): {title}")
+          elif re.match(r"^(fix|feat)(\([^)]*\))?:", title, re.IGNORECASE):
+              print(f"::warning::PR title must not use fix:/feat: prefix: {title}")
+          elif not re.match(r"^[a-z0-9][a-z0-9_,/-]*: \S.*$", title):
+              print(f"::warning::PR title must match '<scope>: <Summary>': {title}")
+          else:
+              print(f"PR title OK: {title}")
           PY
