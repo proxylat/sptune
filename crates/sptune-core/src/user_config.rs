@@ -961,7 +961,7 @@ impl UserConfig {
         return Ok(());
       }
 
-      let config_yml: UserConfigString = serde_yml::from_str(&config_string)?;
+      let config_yml: UserConfigString = serde_saphyr::from_str(&config_string)?;
 
       if let Some(keybindings) = config_yml.keybindings.clone() {
         self.load_keybindings(keybindings)?;
@@ -1068,7 +1068,7 @@ impl UserConfig {
       if s.trim().is_empty() {
         UserConfigString::default()
       } else {
-        serde_yml::from_str(&s)?
+        serde_saphyr::from_str(&s)?
       }
     } else {
       UserConfigString::default()
@@ -1079,7 +1079,7 @@ impl UserConfig {
       binary_path: Some(binary_path.to_string()),
       keep_running: Some(self.soloist.keep_running),
     });
-    fs::write(&paths.config_file_path, serde_yml::to_string(&doc)?)?;
+    fs::write(&paths.config_file_path, serde_saphyr::to_string(&doc)?)?;
     self.soloist.enabled = enabled;
     self.soloist.device_name = device_name.to_string();
     self.soloist.binary_path = binary_path.to_string();

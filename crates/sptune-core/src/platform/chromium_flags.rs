@@ -92,7 +92,7 @@ struct YmlFlags {
 pub fn load_flags() -> Vec<String> {
   let p = chromium_flags_path();
   if let Ok(s) = std::fs::read_to_string(&p) {
-    if let Ok(v) = serde_yml::from_str::<YmlFlags>(&s) {
+    if let Ok(v) = serde_saphyr::from_str::<YmlFlags>(&s) {
       let filtered: Vec<String> = v
         .flags
         .into_iter()

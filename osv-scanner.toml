@@ -1,27 +1,17 @@
-# Documented RustSec advisories with no upstream fix available.
-# Re-evaluated on ignoreUntil; real CVEs with fixes are never ignored here.
+# Documented upstream transitive RustSec advisories with no fix available.
+# Re-evaluated on effectiveUntil; real CVEs with fixes are never ignored here.
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2025-0141"
 effectiveUntil = 2027-06-01
-reason = "bincode 1.3.3 unmaintained advisory; no fixed version (transitive/direct)"
+reason = "bincode 1.3.3 unmaintained; transitive dev-dep of iai-callgrind"
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0543"
 effectiveUntil = 2027-06-01
-reason = "chrono 0.4.45 advisory; no fixed version yet"
+reason = "chrono 0.4.45 unmaintained; transitive dep of rspotify"
 
 [[IgnoredVulns]]
 id = "RUSTSEC-2026-0173"
 effectiveUntil = 2027-06-01
-reason = "proc-macro-error2 2.0.1 unmaintained advisory; no fixed version (transitive)"
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2025-0068"
-effectiveUntil = 2027-06-01
-reason = "serde_yml 0.0.13 unmaintained advisory; no fixed version (TODO: migrate to serde_yaml_ng)"
-
-[[IgnoredVulns]]
-id = "RUSTSEC-2026-0333"
-effectiveUntil = 2027-06-01
-reason = "noyalib 0.0.5 pinned by serde_yml 0.0.13; cannot bump without replacing serde_yml"
+reason = "proc-macro-error2 2.0.1 unmaintained; transitive dev-dep of iai-callgrind"
