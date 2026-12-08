@@ -50,7 +50,7 @@ fn slim_playlist_item(item: &mut PlaylistItem) {
   }
 }
 
-#[cfg(target_env = "gnu")]
+#[cfg(all(target_env = "gnu", not(miri)))]
 fn trim_heap() {
   extern "C" {
     fn malloc_trim(pad: usize) -> i32;
@@ -61,7 +61,7 @@ fn trim_heap() {
   }
 }
 
-#[cfg(not(target_env = "gnu"))]
+#[cfg(not(all(target_env = "gnu", not(miri))))]
 fn trim_heap() {}
 
 /// Stable identity of a playlist item (track or episode uri).
@@ -108,7 +108,12 @@ impl PlaylistCache {
   pub fn new() -> Self {
     Self {
       path: dirs::home_dir()
-        .map(|home| home.join(CONFIG_DIR).join(APP_CONFIG_DIR).join(PLAYLISTS_DIR))
+        .map(|home| {
+          home
+            .join(CONFIG_DIR)
+            .join(APP_CONFIG_DIR)
+            .join(PLAYLISTS_DIR)
+        })
         .unwrap_or_default(),
       map: HashMap::new(),
       loaded: true,
@@ -140,8 +145,15 @@ impl PlaylistCache {
     }
   }
 
+  fn norm_key(playlist_id: &str) -> &str {
+    playlist_id
+      .strip_prefix("spotify:playlist:")
+      .unwrap_or(playlist_id)
+  }
+
   fn playlist_file(&self, playlist_id: &str) -> PathBuf {
-    let safe: String = playlist_id
+    let key = Self::norm_key(playlist_id);
+    let safe: String = key
       .chars()
       .map(|c| {
         if c.is_ascii_alphanumeric() || c == '-' || c == '_' {
@@ -164,17 +176,18 @@ impl PlaylistCache {
       return;
     }
     self.ensure_loaded();
-    if self.map.contains_key(playlist_id) {
+    let key = Self::norm_key(playlist_id);
+    if self.map.contains_key(key) {
       return;
     }
-    let file = self.playlist_file(playlist_id);
+    let file = self.playlist_file(key);
     if let Ok(contents) = fs::read_to_string(&file) {
       if let Ok(mut entry) = serde_json::from_str::<CachedPlaylist>(&contents) {
         if now_secs().saturating_sub(entry.fetched_at) < CACHE_TTL_SECS {
           for item in &mut entry.items {
             slim_playlist_item(item);
           }
-          self.map.insert(playlist_id.to_string(), entry);
+          self.map.insert(key.to_string(), entry);
         } else {
           let _ = fs::remove_file(&file);
         }
@@ -188,7 +201,26 @@ impl PlaylistCache {
     if !CACHE_ENABLED.load(Ordering::Relaxed) {
       return None;
     }
-    self.map.get(playlist_id)
+    self.map.get(Self::norm_key(playlist_id))
+  }
+
+  pub fn all_track_uris(&self) -> HashMap<String, std::collections::HashSet<String>> {
+    self
+      .map
+      .iter()
+      .map(|(id, entry)| {
+        let uris = entry
+          .items
+          .iter()
+          .filter_map(|item| match item.item.as_ref()? {
+            rspotify::model::PlayableItem::Track(t) => t.id.as_ref().map(|i| i.uri()),
+            rspotify::model::PlayableItem::Episode(e) => Some(e.id.uri()),
+            _ => None,
+          })
+          .collect();
+        (id.clone(), uris)
+      })
+      .collect()
   }
 
   /// Accumulate a fetched page. `append` is true for load-more/delta pages,
@@ -208,9 +240,10 @@ impl PlaylistCache {
     for item in &mut items {
       slim_playlist_item(item);
     }
-    self.ensure_playlist_loaded(playlist_id);
+    let key = Self::norm_key(playlist_id);
+    self.ensure_playlist_loaded(key);
     // cap playlists in memory (LRU by fetched_at), prevents unbounded HashMap growth
-    if !self.map.contains_key(playlist_id) && self.map.len() >= MAX_CACHED_PLAYLISTS {
+    if !self.map.contains_key(key) && self.map.len() >= MAX_CACHED_PLAYLISTS {
       if let Some(oldest) = self
         .map
         .iter()
@@ -220,7 +253,7 @@ impl PlaylistCache {
         self.map.remove(&oldest);
       }
     }
-    let entry = self.map.entry(playlist_id.to_string()).or_default();
+    let entry = self.map.entry(key.to_string()).or_default();
     entry.fetched_at = now_secs();
     if append {
       entry.items.truncate(offset as usize);
@@ -232,7 +265,35 @@ impl PlaylistCache {
       entry.items = items;
       entry.total = total;
     }
-    self.save_playlist(playlist_id);
+    self.save_playlist(key);
+  }
+
+  /// Append a single item to a complete cached playlist and record the new
+  /// snapshot id, persisting immediately without evicting or refetching.
+  pub fn append_item(
+    &mut self,
+    playlist_id: &str,
+    mut item: PlaylistItem,
+    snapshot: String,
+  ) -> bool {
+    if !CACHE_ENABLED.load(Ordering::Relaxed) {
+      return false;
+    }
+    let key = Self::norm_key(playlist_id);
+    self.ensure_playlist_loaded(key);
+    let Some(entry) = self.map.get_mut(key) else {
+      return false;
+    };
+    if (entry.items.len() as u32) != entry.total {
+      return false;
+    }
+    slim_playlist_item(&mut item);
+    entry.items.push(item);
+    entry.total = entry.total.saturating_add(1);
+    entry.snapshot = snapshot;
+    entry.fetched_at = now_secs();
+    self.flush_playlist(key);
+    true
   }
 
   /// Record the playlist's snapshot id (changes on any edit; the open-path
@@ -241,10 +302,11 @@ impl PlaylistCache {
     if !CACHE_ENABLED.load(Ordering::Relaxed) {
       return;
     }
-    self.ensure_playlist_loaded(playlist_id);
-    if let Some(entry) = self.map.get_mut(playlist_id) {
+    let key = Self::norm_key(playlist_id);
+    self.ensure_playlist_loaded(key);
+    if let Some(entry) = self.map.get_mut(key) {
       entry.snapshot = snapshot;
-      self.flush_playlist(playlist_id);
+      self.flush_playlist(key);
     }
   }
 
@@ -253,8 +315,9 @@ impl PlaylistCache {
       return;
     }
     self.ensure_loaded();
-    self.map.remove(playlist_id);
-    let _ = fs::remove_file(self.playlist_file(playlist_id));
+    let key = Self::norm_key(playlist_id);
+    self.map.remove(key);
+    let _ = fs::remove_file(self.playlist_file(key));
   }
 
   /// Drop a single item (by uri) from a cached playlist and record the new
@@ -264,14 +327,15 @@ impl PlaylistCache {
     if !CACHE_ENABLED.load(Ordering::Relaxed) {
       return;
     }
-    self.ensure_playlist_loaded(playlist_id);
-    if let Some(entry) = self.map.get_mut(playlist_id) {
+    let key = Self::norm_key(playlist_id);
+    self.ensure_playlist_loaded(key);
+    if let Some(entry) = self.map.get_mut(key) {
       entry.snapshot = snapshot;
       entry.total = entry.total.saturating_sub(1);
       entry
         .items
         .retain(|item| playlist_item_uri(item).as_deref() != Some(uri));
-      self.save_playlist(playlist_id);
+      self.flush_playlist(key);
     }
   }
 
@@ -312,11 +376,12 @@ impl PlaylistCache {
     if !CACHE_ENABLED.load(Ordering::Relaxed) {
       return;
     }
-    let Some(entry) = self.map.get(playlist_id) else {
+    let key = Self::norm_key(playlist_id);
+    let Some(entry) = self.map.get(key) else {
       return;
     };
     if let Ok(json) = serde_json::to_string(entry) {
-      let file = self.playlist_file(playlist_id);
+      let file = self.playlist_file(key);
       let dir = self.playlist_dir();
       if cfg!(test) {
         Self::write_atomic(&file, &json);
@@ -331,7 +396,8 @@ impl PlaylistCache {
   }
 
   fn save_playlist(&self, playlist_id: &str) {
-    let Some(entry) = self.map.get(playlist_id) else {
+    let key = Self::norm_key(playlist_id);
+    let Some(entry) = self.map.get(key) else {
       return;
     };
     if !cfg!(test) {
@@ -352,7 +418,7 @@ impl PlaylistCache {
       }
     }
     if let Ok(json) = serde_json::to_string(entry) {
-      let file = self.playlist_file(playlist_id);
+      let file = self.playlist_file(key);
       let dir = self.playlist_dir();
       if cfg!(test) {
         Self::write_atomic(&file, &json);
@@ -513,5 +579,48 @@ mod tests {
     assert!(cache.is_polluted("p1"));
     assert!(!cache.is_polluted("p2"));
     assert!(!cache.is_polluted("missing"));
+  }
+
+  #[test]
+  fn canonical_keys_and_surgical_append_remove() {
+    let dir = std::env::temp_dir().join(format!(
+      "sptune_pc_canon_{}_{:?}",
+      std::process::id(),
+      std::thread::current().id()
+    ));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let mut cache = PlaylistCache::new();
+    cache.set_path(dir.join("playlists_v3"));
+
+    // Store with full URI, look up with bare ID.
+    cache.update(
+      "spotify:playlist:abc123",
+      vec![item("spotify:track:t1")],
+      1,
+      0,
+      false,
+    );
+    assert_eq!(cache.lookup("abc123").unwrap().items.len(), 1);
+    assert_eq!(
+      cache.lookup("spotify:playlist:abc123").unwrap().items.len(),
+      1
+    );
+
+    // Surgical append via bare ID updates same entry in place.
+    assert!(cache.append_item("abc123", item("spotify:track:t2"), "snap2".to_string()));
+    let entry = cache.lookup("spotify:playlist:abc123").unwrap();
+    assert_eq!(entry.items.len(), 2);
+    assert_eq!(entry.total, 2);
+    assert_eq!(entry.snapshot, "snap2");
+
+    // Surgical remove via bare ID hits the same entry.
+    cache.remove_item("abc123", "spotify:track:t1", "snap3".to_string());
+    let entry = cache.lookup("spotify:playlist:abc123").unwrap();
+    assert_eq!(entry.items.len(), 1);
+    assert_eq!(entry.total, 1);
+    assert_eq!(entry.snapshot, "snap3");
+
+    let _ = fs::remove_dir_all(&dir);
   }
 }

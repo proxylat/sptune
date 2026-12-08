@@ -15,23 +15,25 @@ Powered by Spotify (music data from the Spotify Web API; Spotify is a trademark 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 [![Rust](https://img.shields.io/badge/built_with-Rust-orange.svg)](https://www.rust-lang.org)
 [![Docs](https://img.shields.io/badge/docs-proxylat.github.io%2Fsptune-blue.svg)](https://proxylat.github.io/sptune/)
+[![Releases](https://img.shields.io/github/v/release/proxylat/sptune?label=releases)](https://github.com/proxylat/sptune/releases)
+[![Platforms](https://img.shields.io/badge/platform-Linux%20%7C%20Windows%20%7C%20macOS-lightgrey.svg)](#platform-support)
 
 </div>
 
+<p align="center">Home View</p>
 <p align="center">
   <img src="docs/1.png" alt="Home View">
 </p>
-<p align="center">Home View</p>
 
-<p align="center">
-  <img src="docs/2.png" alt="Music View">
-</p>
 <p align="center">Music View</p>
+<p align="center">
+  <img src="docs/2.gif" alt="Music View">
+</p>
 
+<p align="center">Tray Popup</p>
 <p align="center">
   <img src="docs/3.png" alt="Tray Popup">
 </p>
-<p align="center">Tray Popup</p>
 
 ## Why sptune
 
@@ -45,13 +47,33 @@ Powered by Spotify (music data from the Spotify Web API; Spotify is a trademark 
 
 Requires a **Spotify Premium** account and an active Spotify player (Soloist, the official desktop client, [spotifyd](https://github.com/Spotifyd/spotifyd), the web player, or Spotify on another device). Supports **Linux, Windows 10/11, and macOS (Apple Silicon)**.
 
+## Platform support
+
+| Platform | Architecture | Pre-built GitHub Release artifacts |
+| --- | --- | --- |
+| **Linux** | `x86_64`, `aarch64` | `.tar.gz`, `.deb`, `.rpm` + `SHA256SUMS.txt` |
+| **Windows 10/11** | `x86_64` | `.zip` + `SHA256SUMS.txt` |
+| **macOS** | Apple Silicon (`aarch64`) | `.tar.gz` + `SHA256SUMS.txt` |
+
 ## Install
+
+### Pre-built binaries (GitHub Releases)
+
+Download the archive or package for your platform from [GitHub Releases](https://github.com/proxylat/sptune/releases) and verify it against `SHA256SUMS.txt`:
+
+```bash
+sha256sum -c --ignore-missing SHA256SUMS.txt
+```
+
+### From source (Cargo)
 
 ```bash
 cargo install --git https://github.com/proxylat/sptune
 # or from a local clone:
 cargo install --path .
 ```
+
+Package manager templates for Homebrew (`proxylat/homebrew-tap`), AUR (`sptune-bin`), Scoop, and WinGet live under `packaging/`.
 
 ## Docs
 

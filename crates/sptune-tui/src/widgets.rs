@@ -158,27 +158,25 @@ pub(super) fn draw_selectable_list<S>(
     f,
     app,
     layout_chunk,
-    title,
-    items,
+    (title, items),
     highlight_state,
     selection,
     None,
   );
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_selectable_list_offset<S>(
   f: &mut Frame,
   app: &App,
   layout_chunk: Rect,
-  title: &str,
-  items: &[S],
+  list_data: (&str, &[S]),
   highlight_state: (bool, bool),
   selection: ListSelection,
   view_offset: Option<usize>,
 ) where
   S: std::convert::AsRef<str>,
 {
+  let (title, items) = list_data;
   // Keep the selection visible: render a window that ends at the selection,
   // or use explicit `view_offset` when view-mode scrolling is active.
   let viewport = layout_chunk.height.saturating_sub(2) as usize;
@@ -298,8 +296,8 @@ pub(super) fn draw_table_with_subtitles(
   selection: TableSelection,
   sub_titles: &[String],
 ) -> (u16, usize, usize, usize) {
-  let cover_mode =
-    matches!(table_layout.1.id, TableId::Song) && app.user_config.behavior.experimental_playlist_covers;
+  let cover_mode = matches!(table_layout.1.id, TableId::Song)
+    && app.user_config.behavior.experimental_playlist_covers;
   let (header_off, _, viewport) =
     crate::layout::table_row_metrics(layout_chunk.height.saturating_sub(2), cover_mode);
   let offset = match selection.offset {
@@ -319,27 +317,24 @@ pub(super) fn draw_table_with_subtitles(
     app,
     layout_chunk,
     table_layout,
-    visible,
-    items.len(),
-    offset,
+    (visible, visible_subs),
+    (items.len(), offset),
     selection,
-    visible_subs,
   );
   (header_off, offset, viewport, end.saturating_sub(offset))
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) fn draw_table_window_with_subtitles(
   f: &mut Frame,
   app: &App,
   layout_chunk: Rect,
   table_layout: (&str, &TableHeader),
-  visible_items: &[TableItem],
-  total_items: usize,
-  offset: usize,
+  rows: (&[TableItem], &[String]),
+  window: (usize, usize),
   selection: TableSelection,
-  sub_titles: &[String],
 ) {
+  let (visible_items, sub_titles) = rows;
+  let (total_items, offset) = window;
   let selected_style =
     get_color(selection.highlight, app.user_config.theme).add_modifier(Modifier::BOLD);
 
@@ -382,8 +377,7 @@ pub(super) fn draw_table_window_with_subtitles(
   let inner = block.inner(layout_chunk);
   f.render_widget(block, layout_chunk);
 
-  let (header_off, row_step, viewport) =
-    crate::layout::table_row_metrics(inner.height, cover_mode);
+  let (header_off, row_step, viewport) = crate::layout::table_row_metrics(inner.height, cover_mode);
 
   if inner.width == 0 || inner.height == 0 {
     draw_scrollbar(f, app, layout_chunk, total_items, viewport, offset);
@@ -500,7 +494,12 @@ pub(super) fn draw_table_window_with_subtitles(
 
     if style != text_style {
       buf.set_style(
-        Rect::new(inner.x + left_pad, row_y, inner.width.saturating_sub(left_pad), 1),
+        Rect::new(
+          inner.x + left_pad,
+          row_y,
+          inner.width.saturating_sub(left_pad),
+          1,
+        ),
         style,
       );
     }

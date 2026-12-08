@@ -34,7 +34,7 @@ fn lock_file_to_current_user(path: &Path) {
 pub struct ClientConfig {
   pub client_id: String,
   pub device_id: Option<String>,
-  // FIXME: port should be defined in `user_config` not in here
+  /// OAuth PKCE callback port (defaults to 8888), paired with `client_id`.
   pub port: Option<u16>,
   pub soloist_api_key: Option<String>,
 }
@@ -125,12 +125,12 @@ impl ClientConfig {
   pub fn set_device_id(&mut self, device_id: String) -> Result<()> {
     let paths = self.get_or_build_paths()?;
     let config_string = fs::read_to_string(&paths.config_file_path)?;
-    let mut config_yml: ClientConfig = serde_yml::from_str(&config_string)?;
+    let mut config_yml: ClientConfig = serde_saphyr::from_str(&config_string)?;
 
     self.device_id = Some(device_id.clone());
     config_yml.device_id = Some(device_id);
 
-    let new_config = serde_yml::to_string(&config_yml)?;
+    let new_config = serde_saphyr::to_string(&config_yml)?;
     let mut config_file = fs::File::create(&paths.config_file_path)?;
     write!(config_file, "{}", new_config)?;
     #[cfg(unix)]
@@ -149,12 +149,12 @@ impl ClientConfig {
   pub fn save_soloist_api_key(&mut self, key: &str) -> Result<()> {
     let paths = self.get_or_build_paths()?;
     let config_string = fs::read_to_string(&paths.config_file_path)?;
-    let mut config_yml: ClientConfig = serde_yml::from_str(&config_string)?;
+    let mut config_yml: ClientConfig = serde_saphyr::from_str(&config_string)?;
 
     self.soloist_api_key = Some(key.to_string());
     config_yml.soloist_api_key = Some(key.to_string());
 
-    let new_config = serde_yml::to_string(&config_yml)?;
+    let new_config = serde_saphyr::to_string(&config_yml)?;
     let mut config_file = fs::File::create(&paths.config_file_path)?;
     write!(config_file, "{}", new_config)?;
     #[cfg(unix)]
@@ -172,7 +172,7 @@ impl ClientConfig {
     let paths = self.get_or_build_paths()?;
     if paths.config_file_path.exists() {
       let config_string = fs::read_to_string(&paths.config_file_path)?;
-      let config_yml: ClientConfig = serde_yml::from_str(&config_string)?;
+      let config_yml: ClientConfig = serde_saphyr::from_str(&config_string)?;
 
       self.client_id = config_yml.client_id;
       self.device_id = config_yml.device_id;
@@ -217,7 +217,7 @@ impl ClientConfig {
         soloist_api_key: None,
       };
 
-      let content_yml = serde_yml::to_string(&config_yml)?;
+      let content_yml = serde_saphyr::to_string(&config_yml)?;
 
       let mut new_config = fs::File::create(&paths.config_file_path)?;
       write!(new_config, "{}", content_yml)?;

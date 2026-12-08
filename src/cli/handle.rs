@@ -153,9 +153,7 @@ pub async fn handle_matches<'a>(
     "list" => {
       let format = matches.get_one::<String>("format").unwrap().to_string();
 
-      // Update the limits for the list and search functions
-      // I think the small and big search limits are very confusing
-      // so I just set them both to max, is this okay?
+      // Use max API page size for list and search queries.
       if let Some(max) = matches.get_one::<u32>("limit") {
         cli.update_query_limits(max.to_string()).await?;
       }
@@ -166,9 +164,7 @@ pub async fn handle_matches<'a>(
     "search" => {
       let format = matches.get_one::<String>("format").unwrap().to_string();
 
-      // Update the limits for the list and search functions
-      // I think the small and big search limits are very confusing
-      // so I just set them both to max, is this okay?
+      // Use max API page size for list and search queries.
       if let Some(max) = matches.get_one::<u32>("limit") {
         cli.update_query_limits(max.to_string()).await?;
       }

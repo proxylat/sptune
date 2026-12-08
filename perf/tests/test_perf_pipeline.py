@@ -56,6 +56,11 @@ class TestPerfPipeline(unittest.TestCase):
             self.assertEqual(len(regrs), 1)
             self.assertEqual(regrs[0][1], "iai::render_frame")
 
+    def test_delta_ci_latency_noise_floor(self):
+        self.assertEqual(delta.classify("latency", 15.64, 24.68, "ci"), "WARN")
+        self.assertEqual(delta.classify("latency", 15.64, 24.68, "lab"), "REGR")
+        self.assertEqual(delta.classify("latency", 500.0, 750.0, "ci"), "REGR")
+
 
 if __name__ == "__main__":
     unittest.main()

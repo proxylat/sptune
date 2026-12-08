@@ -1,6 +1,6 @@
 {
   "schema": "sptune.perf-summary/v1",
-  "timestamp_utc": "2026-12-02T14:47:29Z",
+  "timestamp_utc": "2026-12-08T13:37:26Z",
   "host": {
     "os": "linux"
   },
@@ -8,19 +8,19 @@
     "build_warnings": 0,
     "tests_failed": 0,
     "ast_grep_findings": 0,
-    "semgrep_findings": 22,
-    "audit_vulns": 2,
+    "semgrep_findings": 0,
+    "audit_vulns": 0,
     "ripwire_gating": 0,
-    "binary_bytes": 15655544
+    "binary_bytes": 17294200
   },
   "cold_start": {
     "cmd": "sptune --version",
     "runs": 15,
-    "min_ms": 4.139,
-    "med_ms": 4.391,
-    "avg_ms": 4.689,
-    "max_ms": 5.867,
-    "stddev_ms": 0.63
+    "min_ms": 4.429,
+    "med_ms": 4.924,
+    "avg_ms": 5.1,
+    "max_ms": 7.316,
+    "stddev_ms": 0.752
   },
   "iai": [
     {
@@ -64,207 +64,207 @@
   "criterion": [
     {
       "name": "audio/fft_2048_24bins",
-      "med_ns": 9305.45,
-      "mean_ns": 9305.45,
-      "stddev_ns": 40.17
+      "med_ns": 9156.4,
+      "mean_ns": 9156.4,
+      "stddev_ns": 2.36
     },
     {
       "name": "audio/viz_physics_tick",
-      "med_ns": 530.6,
-      "mean_ns": 530.6,
-      "stddev_ns": 10.74
+      "med_ns": 562.39,
+      "mean_ns": 562.39,
+      "stddev_ns": 0.83
     },
     {
       "name": "frame/empty",
-      "med_ns": 452917.18,
-      "mean_ns": 452917.18,
-      "stddev_ns": 1084.82
+      "med_ns": 442868.76,
+      "mean_ns": 442868.76,
+      "stddev_ns": 95.76
     },
     {
       "name": "frame/track_table/2000",
-      "med_ns": 563803.45,
-      "mean_ns": 563803.45,
-      "stddev_ns": 17477.45
+      "med_ns": 535859.48,
+      "mean_ns": 535859.48,
+      "stddev_ns": 2491.81
     },
     {
       "name": "frame/track_table/585",
-      "med_ns": 549960.72,
-      "mean_ns": 549960.72,
-      "stddev_ns": 3581.41
+      "med_ns": 543065.98,
+      "mean_ns": 543065.98,
+      "stddev_ns": 2547.25
     },
     {
       "name": "latency/input_to_frame_scroll",
-      "med_ns": 374339.73,
-      "mean_ns": 374339.73,
-      "stddev_ns": 1631.6
+      "med_ns": 365598.67,
+      "mean_ns": 365598.67,
+      "stddev_ns": 2983.52
     },
     {
       "name": "latency/input_to_frame_seek",
-      "med_ns": 369717.68,
-      "mean_ns": 369717.68,
-      "stddev_ns": 225.69
+      "med_ns": 371768.23,
+      "mean_ns": 371768.23,
+      "stddev_ns": 11215.53
     },
     {
       "name": "latency/ttfd_cold",
-      "med_ns": 457317.65,
-      "mean_ns": 457317.65,
-      "stddev_ns": 121.85
+      "med_ns": 453334.13,
+      "mean_ns": 453334.13,
+      "stddev_ns": 1777.46
     },
     {
       "name": "latency/ttfd_warm_585",
-      "med_ns": 901520.03,
-      "mean_ns": 901520.03,
-      "stddev_ns": 2601.14
+      "med_ns": 865357.27,
+      "mean_ns": 865357.27,
+      "stddev_ns": 5840.54
     },
     {
       "name": "library_append/100",
-      "med_ns": 10648863.72,
-      "mean_ns": 10648863.72,
-      "stddev_ns": 5994750.43
+      "med_ns": 9880878.97,
+      "mean_ns": 9880878.97,
+      "stddev_ns": 5534993.61
     },
     {
       "name": "library_append/2000",
-      "med_ns": 22010312.75,
-      "mean_ns": 22010312.75,
-      "stddev_ns": 233742.99
+      "med_ns": 21576723.25,
+      "mean_ns": 21576723.25,
+      "stddev_ns": 194649.88
     },
     {
       "name": "library_get_typed/10000",
-      "med_ns": 637260.93,
-      "mean_ns": 637260.93,
-      "stddev_ns": 5170.59
+      "med_ns": 628292.2,
+      "mean_ns": 628292.2,
+      "stddev_ns": 440.32
     },
     {
       "name": "library_get_typed/585",
-      "med_ns": 37808.72,
-      "mean_ns": 37808.72,
-      "stddev_ns": 1116.81
+      "med_ns": 36611.65,
+      "mean_ns": 36611.65,
+      "stddev_ns": 7.12
     },
     {
       "name": "library_put/100",
-      "med_ns": 73792.06,
-      "mean_ns": 73792.06,
-      "stddev_ns": 747.94
+      "med_ns": 75938.75,
+      "mean_ns": 75938.75,
+      "stddev_ns": 834.25
     },
     {
       "name": "library_put/2000",
-      "med_ns": 479584.23,
-      "mean_ns": 479584.23,
-      "stddev_ns": 9957.54
+      "med_ns": 475496.35,
+      "mean_ns": 475496.35,
+      "stddev_ns": 9181.06
     },
     {
       "name": "load_behaviorconfig",
-      "med_ns": 232.04,
-      "mean_ns": 232.04,
-      "stddev_ns": 0.09
+      "med_ns": 228.62,
+      "mean_ns": 228.62,
+      "stddev_ns": 2.39
     },
     {
       "name": "load_keybindings",
-      "med_ns": 553.83,
-      "mean_ns": 553.83,
-      "stddev_ns": 7.83
+      "med_ns": 539.52,
+      "mean_ns": 539.52,
+      "stddev_ns": 13.83
     },
     {
       "name": "load_theme",
-      "med_ns": 452.02,
-      "mean_ns": 452.02,
-      "stddev_ns": 7.67
+      "med_ns": 434.97,
+      "mean_ns": 434.97,
+      "stddev_ns": 8.68
     },
     {
       "name": "network/http_keepalive_json",
-      "med_ns": 40221.61,
-      "mean_ns": 40221.61,
-      "stddev_ns": 39.92
+      "med_ns": 43881.34,
+      "mean_ns": 43881.34,
+      "stddev_ns": 367.29
     },
     {
       "name": "network/soloist_ws_rtt",
-      "med_ns": 26445.12,
-      "mean_ns": 26445.12,
-      "stddev_ns": 99.29
+      "med_ns": 27868.87,
+      "mean_ns": 27868.87,
+      "stddev_ns": 44.58
     },
     {
       "name": "playlist_is_polluted/10000",
-      "med_ns": 3356241.66,
-      "mean_ns": 3356241.66,
-      "stddev_ns": 93348.75
+      "med_ns": 3649373.72,
+      "mean_ns": 3649373.72,
+      "stddev_ns": 83564.86
     },
     {
       "name": "playlist_is_polluted/585",
-      "med_ns": 155956.34,
-      "mean_ns": 155956.34,
-      "stddev_ns": 262.79
+      "med_ns": 152168.35,
+      "mean_ns": 152168.35,
+      "stddev_ns": 456.13
     },
     {
       "name": "playlist_item_uri",
-      "med_ns": 145.29,
-      "mean_ns": 145.29,
-      "stddev_ns": 0.4
+      "med_ns": 134.43,
+      "mean_ns": 134.43,
+      "stddev_ns": 0.32
     },
     {
       "name": "playlist_lookup/10000",
-      "med_ns": 22.67,
-      "mean_ns": 22.67,
-      "stddev_ns": 0.06
+      "med_ns": 23.62,
+      "mean_ns": 23.62,
+      "stddev_ns": 0.01
     },
     {
       "name": "playlist_lookup/585",
-      "med_ns": 22.58,
-      "mean_ns": 22.58,
-      "stddev_ns": 0.05
+      "med_ns": 22.44,
+      "mean_ns": 22.44,
+      "stddev_ns": 0.07
     },
     {
       "name": "playlist_remove_item/100",
-      "med_ns": 318084.93,
-      "mean_ns": 318084.93,
-      "stddev_ns": 2829.16
+      "med_ns": 299289.61,
+      "mean_ns": 299289.61,
+      "stddev_ns": 1442.64
     },
     {
       "name": "playlist_remove_item/585",
-      "med_ns": 1819275.51,
-      "mean_ns": 1819275.51,
-      "stddev_ns": 12219.59
+      "med_ns": 1686517.17,
+      "mean_ns": 1686517.17,
+      "stddev_ns": 62180.21
     },
     {
       "name": "playlist_update/100",
-      "med_ns": 1524092.79,
-      "mean_ns": 1524092.79,
-      "stddev_ns": 5934.69
+      "med_ns": 1457244.73,
+      "mean_ns": 1457244.73,
+      "stddev_ns": 5868.47
     },
     {
       "name": "playlist_update/585",
-      "med_ns": 8579260.18,
-      "mean_ns": 8579260.18,
-      "stddev_ns": 113661.99
+      "med_ns": 8193817.75,
+      "mean_ns": 8193817.75,
+      "stddev_ns": 231560.5
     },
     {
       "name": "progress_label",
-      "med_ns": 434.9,
-      "mean_ns": 434.9,
-      "stddev_ns": 0.75
+      "med_ns": 412.77,
+      "mean_ns": 412.77,
+      "stddev_ns": 7.93
     },
     {
       "name": "theme_presets",
-      "med_ns": 15.64,
-      "mean_ns": 15.64,
-      "stddev_ns": 0.11
+      "med_ns": 18.95,
+      "mean_ns": 18.95,
+      "stddev_ns": 0.01
     },
     {
       "name": "tick/tick_fetching",
-      "med_ns": 33.58,
-      "mean_ns": 33.58,
-      "stddev_ns": 0.19
+      "med_ns": 34.48,
+      "mean_ns": 34.48,
+      "stddev_ns": 0.05
     },
     {
       "name": "tick/tick_idle_paused",
-      "med_ns": 34.12,
-      "mean_ns": 34.12,
-      "stddev_ns": 0.09
+      "med_ns": 34.93,
+      "mean_ns": 34.93,
+      "stddev_ns": 0.03
     },
     {
       "name": "tick/tick_seek_pending",
-      "med_ns": 33.64,
-      "mean_ns": 33.64,
-      "stddev_ns": 0.07
+      "med_ns": 34.94,
+      "mean_ns": 34.94,
+      "stddev_ns": 0.29
     }
   ],
   "pmu": {},

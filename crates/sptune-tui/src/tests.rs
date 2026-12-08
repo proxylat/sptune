@@ -48,7 +48,6 @@ fn groups_collapse_consecutive_replays_only() {
     mock_history(None, "Local"),
   ];
   let groups = group_consecutive_plays(&items);
-  // The second A run stays separate; id-less rows never merge.
   assert_eq!(
     groups,
     vec![
@@ -130,10 +129,6 @@ fn render_grid_offset(
 
 #[test]
 fn load_more_button_is_last_visible_row_when_selected_at_bottom() {
-  // 40 recently-played items + the load-more row, selection on the button
-  // (index 40), viewport 36 (chunk.height-3). The draw window must end ON
-  // the selection so the button is the last visible data row
-  // (y = chunk.y + height - 2), where the mouse maps clicks to index 40.
   let mut app = App::default();
   app.push_navigation_stack(RouteId::RecentlyPlayed, ActiveBlock::RecentlyPlayed);
   let items: Vec<rspotify::model::PlayHistory> = (0..40)
@@ -199,10 +194,6 @@ fn load_more_button_is_last_visible_row_when_selected_at_bottom() {
 
 #[test]
 fn search_songs_load_more_row_visible_with_count_when_selected() {
-  // 40 songs, selection on the load-more row (index == 40): the draw window
-  // must end ON the selection so the button is the last visible data row
-  // (y = chunk.y + height - 2), where mouse clicks map to index 40. The API total (100) must
-  // render as "(60 more)".
   let mut app = App::default();
   app.push_navigation_stack(RouteId::Search, ActiveBlock::SearchResultBlock);
   app.search_results.selected_block = SearchResultBlock::SongSearch;
@@ -265,8 +256,6 @@ fn search_songs_load_more_row_visible_with_count_when_selected() {
 
 #[test]
 fn song_row_cells_match_hidden_columns() {
-  // Cell shape must mirror song_table_columns: a hidden column drops its
-  // cells too (ratatui zips cells to widths by position).
   let mut b = crate::user_config::UserConfig::new().behavior;
   b.show_artist_column = true;
   let full = song_row_cells("T", "A", "AL", "2024-01-01", 180_000, true, &b);
@@ -308,7 +297,6 @@ fn song_row_cells_match_hidden_columns() {
     song_row_cells("T", "A", "AL", "2024-01-01", 180_000, true, &b),
     vec!["".to_string(), "T".to_string()]
   );
-  // Album context (no date column): same shape rules without the date.
   let mut b = crate::user_config::UserConfig::new().behavior;
   b.show_artist_column = false;
   assert_eq!(
@@ -324,9 +312,6 @@ fn song_row_cells_match_hidden_columns() {
 
 #[test]
 fn wheel_scrolled_view_is_not_snapped_to_selection() {
-  // 30 items, viewport 5: the view wheel-scrolled to offset 20 with the
-  // selection pinned at the bottom must KEEP showing the scrolled rows,
-  // not snap back down to the selection (the old snap locked the wheel).
   let grid = render_grid_offset(30, 29, Some(20), 60, 10);
   assert!(
     grid[2].concat().contains("Track 20"),
@@ -336,13 +321,10 @@ fn wheel_scrolled_view_is_not_snapped_to_selection() {
 
 #[test]
 fn scrollbar_only_shows_on_overflow() {
-  // h=10, padding=3 -> viewport=7. 8 items overflow, 7 items fit.
   let overflow = render_grid(8, 0, 60, 10);
   let fits = render_grid(7, 0, 60, 10);
-  // scrollbar column is x+width-2 (index 58)
   assert_eq!(overflow[2][58], "█", "thumb must show when list overflows");
   assert_eq!(fits[2][58], " ", "no scrollbar when list fits");
-  // right border at x+width-1 (index 59) is always preserved
   assert_eq!(overflow[2][59], "│", "right border must survive scrollbar");
   assert_eq!(
     fits[2][59], "│",
@@ -352,7 +334,6 @@ fn scrollbar_only_shows_on_overflow() {
 
 #[test]
 fn scrollbar_thumb_tracks_selection() {
-  // 30 items, h=10, viewport=7. Thumb position should move down with selection.
   let top = render_grid(30, 0, 60, 10);
   let bottom = render_grid(30, 29, 60, 10);
   let thumb_at =
@@ -366,7 +347,6 @@ fn scrollbar_thumb_tracks_selection() {
 #[test]
 fn scrollbar_thumb_inside_border() {
   let grid = render_grid(30, 15, 60, 10);
-  // Border columns must keep the double-line from Borders::ALL on interior rows
   for row in &grid[1..grid.len() - 1] {
     assert_eq!(row[59], "│", "right border column untouched");
     assert_eq!(row[0], "│", "left border column untouched");
@@ -450,7 +430,6 @@ fn playing_icon_only_on_the_playing_row() {
     }))
     .unwrap()
   }
-  // Playback is the SECOND track; the icon must land on it, not row 0.
   let mut app = playback_app_with_track("mocktrack1");
   app.track_table.tracks = (0..3).map(mock_track).collect();
   app.push_navigation_stack(crate::app::RouteId::TrackTable, ActiveBlock::TrackTable);
@@ -507,9 +486,6 @@ fn date_added_column_renders_and_aligns_for_playlist_context() {
     }))
     .unwrap()
   }
-  // A playlist context carries added_at: the Date Added header must exist
-  // and the date value must sit under it (not under Length) — regression
-  // guard for the recurring columns-vs-cells with_date mismatch.
   let mut app = App::default();
   app.track_table.context = Some(TrackTableContext::MyPlaylists);
   app.track_table.tracks = (0..2).map(mock_track).collect();
@@ -549,11 +525,8 @@ fn date_added_column_renders_and_aligns_for_playlist_context() {
 #[test]
 fn relative_date_formats_hours_days_and_old_dates() {
   let now = chrono::Utc::now();
-  // 2 hours ago → "2h ago"
   assert_eq!(relative_date(now - chrono::Duration::hours(2)), "2h ago");
-  // 3 days ago → "3d ago"
   assert_eq!(relative_date(now - chrono::Duration::days(3)), "3d ago");
-  // 2 months ago → absolute date
   assert_eq!(
     relative_date(now - chrono::Duration::days(60)),
     (now - chrono::Duration::days(60))
@@ -727,11 +700,6 @@ fn scrolled_table_window_matches_click_mapping() {
       .collect();
     rows.push(line);
   }
-  // The top-tracks tab is a real table now: border row y=1, header y=2,
-  // data rows from y=3. list_rect height 7 → draw_table viewport = 7-3 = 4,
-  // offset = 12-4+1 = 9 → rows y=3..6 hold Mock Song 9..12, the window
-  // ends ON the selection, matching table_row_index (index 0 at y=3).
-  // y=7 is the bottom border.
   assert!(
     rows[2].contains("Title"),
     "row 2 should be the table header, got: {}",
@@ -767,9 +735,6 @@ fn lyrics_block_is_vertically_centered_and_text_centered() {
         .collect()
     })
     .collect();
-  // The lyrics block is 70% of the rect (height 14): border rows 0 and 13,
-  // inner height 12, 2 lyric lines → 5 blank pad rows below the border, so
-  // the text is vertically centered. The attribution sits in the top border.
   assert!(
     rows[0].contains("Lyrics by LRCLIB"),
     "row 0 should hold the attribution title, got: {}",
@@ -816,8 +781,6 @@ fn lyrics_empty_state_stays_at_the_top() {
   let row1: String = (0..40)
     .map(|x| buffer.cell((x, 1)).map(|c| c.symbol()).unwrap_or(" "))
     .collect();
-  // No vertical padding: the message sits right below the top border, and
-  // the block keeps its full width.
   assert!(
     row1.contains("No lyrics available for this track"),
     "row 1 should hold the message at the top, got: {}",
@@ -836,21 +799,16 @@ fn lyrics_empty_state_stays_at_the_top() {
 #[test]
 fn ellipsize_keeps_the_head_of_a_long_input() {
   let url = "https://open.spotify.com/playlist/37i9dQZEVXcO7jjUV7WpTq?si=6f9dfe1178b6482e";
-  // Short input is unchanged.
   assert_eq!(ellipsize("short", 10), "short");
-  // Long input keeps the START, the ellipsis goes at the END.
   let out = ellipsize(url, 30);
   assert_eq!(out.chars().count(), 30);
   assert!(out.starts_with("https://open.spotify.com/"));
   assert!(out.ends_with('…'));
-  // A tiny box degrades cleanly to the ellipsis.
   assert_eq!(ellipsize(url, 1), "…");
 }
 
 #[test]
 fn track_index_cell_numbers_and_heart() {
-  // Number only (right-aligned in a 4-wide slot), heart glued to the left
-  // of the number when liked, so every number stays column-aligned.
   let mut app = App::default();
   app.user_config.behavior.liked_icon = "♥".to_string();
   assert_eq!(super::track_index_cell(&app, &None, 1), "   1");
@@ -875,7 +833,6 @@ fn track_index_cell_numbers_and_heart() {
     super::track_index_cell(&app, &Some("liked".to_string()), 1000),
     "♥1000"
   );
-  // An unliked id never shows the heart.
   assert_eq!(
     super::track_index_cell(&app, &Some("other".to_string()), 7),
     "   7"
@@ -919,7 +876,6 @@ fn number_column_renders_in_song_table() {
     lines.push(line);
   }
   let joined = lines.join("\n");
-  // First track is index 1; the 4-wide slot right-aligns it to "   1".
   assert!(joined.contains("   1"), "number column missing:\n{joined}");
 }
 
@@ -946,10 +902,6 @@ fn title_starts_gap_after_number_column() {
     .draw(|f| draw_song_table(f, &app, Rect::new(0, 0, 200, 18)))
     .unwrap();
   let buffer = terminal.backend().buffer();
-  // The Title text starts GAP columns to the right of the # header. ratatui
-  // Table inserts a default 1-space column_spacing between columns, so the
-  // visible gap = 1 (# itself) + spacing(1) + gap. Compare char indices
-  // (the leading border glyph is multibyte, so byte offsets would skew).
   let gap = crate::layout::NUMBER_TO_TITLE_GAP as usize;
   let spacing = 0;
   let header: String = (0..60)
@@ -964,8 +916,6 @@ fn title_starts_gap_after_number_column() {
     1 + spacing + gap,
     "header gap:\n{header}"
   );
-  // First data row: the track name "Mock Song 0" starts GAP cols after the
-  // "   1" number cell (cell width 4 + spacing 1 + gap).
   let row: String = (0..60)
     .map(|x| buffer.cell((x, 2)).map(|c| c.symbol()).unwrap_or(" "))
     .collect();
@@ -978,8 +928,6 @@ fn title_starts_gap_after_number_column() {
 
 #[test]
 fn playlist_picker_selected_row_is_bold() {
-  // The picker marks its row with color + BOLD (color alone is invisible
-  // on terminals where selected ≈ text).
   let mut app = App::default();
   app.playlists = Some(rspotify::model::Page {
     href: String::new(),
@@ -1019,8 +967,6 @@ fn playlist_picker_selected_row_is_bold() {
   terminal
     .draw(|f| draw_add_to_playlist_dialog(f, &app))
     .unwrap();
-  // Dialog geometry for 200x50: width 45 at x=77, top y=12, inner list at
-  // x=79 starting y=14 — index 1 sits on y=15.
   let buffer = terminal.backend().buffer();
   let bold_at = |x: u16, y: u16| {
     buffer
@@ -1035,8 +981,6 @@ fn playlist_picker_selected_row_is_bold() {
 
 #[test]
 fn playbar_heart_reflects_liked_state() {
-  // Song row starts with [+ / ✓] then the heart: filled when the
-  // now-playing track is liked, outline otherwise, name right after.
   let song_row_text = |liked: bool| {
     let mut app = playback_app_with_track("mocktrack1");
     if liked {
@@ -1113,8 +1057,7 @@ fn sidebar_divider_and_right_border_share_chrome_color() {
 #[test]
 fn fit_cover_rect_stays_strictly_inside_inner_panel() {
   for (w, h) in [(120u16, 40u16), (80, 24), (200, 50), (40, 16)] {
-    let inner =
-      crate::music_view::cover_inner_rect_for(&App::default(), Rect::new(0, 0, w, h));
+    let inner = crate::music_view::cover_inner_rect_for(&App::default(), Rect::new(0, 0, w, h));
     for img_px in [(640, 640), (640, 360), (360, 640)] {
       let fitted = crate::music_view::fit_cover_rect(inner, img_px, (9, 18));
       assert!(fitted.x >= inner.x);
@@ -1123,8 +1066,6 @@ fn fit_cover_rect_stays_strictly_inside_inner_panel() {
       assert!(fitted.y + fitted.height <= inner.y + inner.height);
     }
   }
-  // Exact 11x4 playbar box with 10x20 font must fill all 4 rows without
-  // rounding down to 3.
   let pb = crate::music_view::fit_cover_rect(Rect::new(1, 30, 11, 4), (640, 640), (10, 20));
   assert_eq!(pb.height, 4);
 }

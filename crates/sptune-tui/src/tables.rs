@@ -4,7 +4,7 @@ use super::layout::{
   PLAYLIST_SEARCH_PLACEHOLDER, REFRESH_GLYPH,
 };
 use super::widgets::{
-  draw_selectable_list, draw_table, draw_table_with_subtitles, draw_table_window_with_subtitles,
+  draw_selectable_list, draw_table, draw_table_window_with_subtitles, draw_table_with_subtitles,
   load_more_label, ColumnId, ListSelection, TableHeader, TableHeaderItem, TableId, TableItem,
   TableSelection,
 };
@@ -198,88 +198,85 @@ pub fn draw_album_table(f: &mut Frame, app: &App, layout_chunk: Rect) {
             }
           }
           AlbumUi {
-          items: {
-            let mut items: Vec<TableItem> = selected_album_simplified
-              .tracks
-              .items
-              .iter()
-              .enumerate()
-              .map(|(index, item)| TableItem {
-                id: item.id.clone().map(|id| id.to_string()).unwrap_or_default(),
-                format: {
-                  let track_id = item.id.clone().map(|id| id.to_string());
-                  let mut cells = song_row_cells(
-                    &item.name,
-                    &create_artist_string(&item.artists),
-                    &selected_album_simplified.album.name,
-                    "",
-                    item.duration.num_milliseconds() as u128,
-                    false,
-                    b,
-                  );
-                  cells[0] = track_index_cell(app, &track_id, index + 1);
-                  if show_in_playlist {
-                    let in_pl = item
-                      .id
-                      .as_ref()
-                      .map(|id| app.playlist_contains(&id.uri(), None))
-                      .unwrap_or(false);
-                    if in_pl {
-                      cells.push(app.user_config.padded_in_playlist_icon());
-                    } else {
-                      cells.push(" + ".to_string());
+            items: {
+              let mut items: Vec<TableItem> = selected_album_simplified
+                .tracks
+                .items
+                .iter()
+                .enumerate()
+                .map(|(index, item)| TableItem {
+                  id: item.id.clone().map(|id| id.to_string()).unwrap_or_default(),
+                  format: {
+                    let track_id = item.id.clone().map(|id| id.to_string());
+                    let mut cells = song_row_cells(
+                      &item.name,
+                      &create_artist_string(&item.artists),
+                      &selected_album_simplified.album.name,
+                      "",
+                      item.duration.num_milliseconds() as u128,
+                      false,
+                      b,
+                    );
+                    cells[0] = track_index_cell(app, &track_id, index + 1);
+                    if show_in_playlist {
+                      let in_pl = item
+                        .id
+                        .as_ref()
+                        .map(|id| app.playlist_contains(&id.uri(), None))
+                        .unwrap_or(false);
+                      if in_pl {
+                        cells.push(app.user_config.padded_in_playlist_icon());
+                      } else {
+                        cells.push(" + ".to_string());
+                      }
                     }
-                  }
-                  cells
-                },
-              })
-              .collect::<Vec<TableItem>>();
+                    cells
+                  },
+                })
+                .collect::<Vec<TableItem>>();
 
-            if items.len() < selected_album_simplified.tracks.total as usize {
-              let remaining = selected_album_simplified.tracks.total as usize - items.len();
-              items.push(TableItem {
-                id: String::new(),
-                format: {
-                  let mut load_more_format = vec![
-                    "".to_string(),
-                    load_more_label("Load more songs...", Some(remaining)),
-                  ];
-                  if b.show_artist_column {
-                    load_more_format.push(String::new());
-                  }
-                  if b.show_album_column {
-                    load_more_format.push(String::new());
-                  }
-                  if b.show_length_column {
-                    load_more_format.push(String::new());
-                  }
-                  load_more_format
-                },
-              });
-            }
-            items
-          },
-          title: format!(
-            "{} by {}",
-            selected_album_simplified.album.name,
-            create_artist_string(&selected_album_simplified.album.artists)
-          ),
-          selected_index: selected_album_simplified.selected_index,
-        }
+              if items.len() < selected_album_simplified.tracks.total as usize {
+                let remaining = selected_album_simplified.tracks.total as usize - items.len();
+                items.push(TableItem {
+                  id: String::new(),
+                  format: {
+                    let mut load_more_format = vec![
+                      "".to_string(),
+                      load_more_label("Load more songs...", Some(remaining)),
+                    ];
+                    if b.show_artist_column {
+                      load_more_format.push(String::new());
+                    }
+                    if b.show_album_column {
+                      load_more_format.push(String::new());
+                    }
+                    if b.show_length_column {
+                      load_more_format.push(String::new());
+                    }
+                    load_more_format
+                  },
+                });
+              }
+              items
+            },
+            title: format!(
+              "{} by {}",
+              selected_album_simplified.album.name,
+              create_artist_string(&selected_album_simplified.album.artists)
+            ),
+            selected_index: selected_album_simplified.selected_index,
+          }
         })
     }
-    AlbumTableContext::Full => app
-      .selected_album_full
-      .as_ref()
-      .map(|selected_album| {
-        if covers {
-          let url = crate::cover_art::pick_thumb_url(&selected_album.album.images);
-          for t in &selected_album.album.tracks.items {
-            album_sub_titles.push(create_artist_string(&t.artists));
-            album_cover_urls.push(url.clone());
-          }
+    AlbumTableContext::Full => app.selected_album_full.as_ref().map(|selected_album| {
+      if covers {
+        let url = crate::cover_art::pick_thumb_url(&selected_album.album.images);
+        for t in &selected_album.album.tracks.items {
+          album_sub_titles.push(create_artist_string(&t.artists));
+          album_cover_urls.push(url.clone());
         }
-        AlbumUi {
+      }
+      AlbumUi {
         items: selected_album
           .album
           .tracks
@@ -323,7 +320,7 @@ pub fn draw_album_table(f: &mut Frame, app: &App, layout_chunk: Rect) {
         ),
         selected_index: app.saved_album_tracks_index,
       }
-      }),
+    }),
   };
 
   if let Some(album_ui) = album_ui {
@@ -613,9 +610,12 @@ pub fn draw_song_table(f: &mut Frame, app: &App, layout_chunk: Rect) {
   let title = match app.track_table.context {
     Some(TrackTableContext::MyPlaylists) => {
       let playlist = app.playlists.as_ref().and_then(|playlists| {
-        playlists
-          .items
-          .get(app.active_playlist_index.or(app.selected_playlist_index).unwrap_or(0))
+        playlists.items.get(
+          app
+            .active_playlist_index
+            .or(app.selected_playlist_index)
+            .unwrap_or(0),
+        )
       });
       playlist
         .map(|playlist| {
@@ -662,15 +662,13 @@ pub fn draw_song_table(f: &mut Frame, app: &App, layout_chunk: Rect) {
     app,
     layout_chunk,
     (title.as_str(), &header),
-    &visible_items,
-    total_items,
-    offset,
+    (&visible_items, &sub_titles),
+    (total_items, offset),
     TableSelection {
       selected: app.track_table.selected_index,
       highlight: highlight_state,
       offset: Some(app.track_table.scroll_offset),
     },
-    &sub_titles,
   );
   draw_playlist_search_box(f, app, layout_chunk, &title);
 
@@ -692,7 +690,9 @@ pub fn draw_song_table(f: &mut Frame, app: &App, layout_chunk: Rect) {
     let pre_end = end.saturating_add(8).min(matched_len);
     for row_idx in end..pre_end {
       let track_idx = filtered_indices.as_ref().map_or(row_idx, |v| v[row_idx]);
-      if let Some(url) = crate::cover_art::pick_thumb_url(&app.track_table.tracks[track_idx].album.images) {
+      if let Some(url) =
+        crate::cover_art::pick_thumb_url(&app.track_table.tracks[track_idx].album.images)
+      {
         app
           .thumb_loader
           .prefetch(&url, app.cover_caps, app.ui_wake.clone());

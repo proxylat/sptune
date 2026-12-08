@@ -1,7 +1,6 @@
-use crate::app::{App, TrackTable, TrackTableContext};
-use super::{common_key_events,
-};
+use super::common_key_events;
 use super::{is_unplayable, original_track_id};
+use crate::app::{App, TrackTable, TrackTableContext};
 use crate::backend::IoEvent;
 use crate::event::Key;
 use crate::lcg::rand_idx;

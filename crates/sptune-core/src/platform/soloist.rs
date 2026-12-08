@@ -67,7 +67,11 @@ fn resolve_binary(cfg: &SoloistConfig) -> Option<PathBuf> {
     let p = PathBuf::from(cfg.binary_path.trim());
     return p.is_file().then_some(p);
   }
-  let bin_name = if cfg!(windows) { "soloist.exe" } else { "soloist" };
+  let bin_name = if cfg!(windows) {
+    "soloist.exe"
+  } else {
+    "soloist"
+  };
   if let Some(found) = std::env::var_os("PATH").and_then(|paths| {
     std::env::split_paths(&paths)
       .map(|dir| dir.join(bin_name))

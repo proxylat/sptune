@@ -97,7 +97,15 @@ mod tests {
     assert_eq!(current_route.active_block, ActiveBlock::Empty);
     assert_eq!(current_route.hovered_block, ActiveBlock::MyPlaylists);
 
-    // TODO: test the other cases when they are implemented
+    // Pressing Down from MyPlaylists moves hover to PlayBar.
+    handler(Key::Down, &mut app);
+    assert_eq!(app.get_current_route().hovered_block, ActiveBlock::PlayBar);
+
+    // Pressing Down from Empty enters Library.
+    app.set_current_route_state(Some(ActiveBlock::Empty), Some(ActiveBlock::Empty));
+    handler(Key::Down, &mut app);
+    assert_eq!(app.get_current_route().active_block, ActiveBlock::Library);
+    assert_eq!(app.get_current_route().hovered_block, ActiveBlock::Library);
   }
 
   #[test]

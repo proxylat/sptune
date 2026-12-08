@@ -1,6 +1,4 @@
 pub(crate) use sptune_core::{app, backend, event, lcg, platform};
-#[cfg(test)]
-pub(crate) use sptune_core::user_config;
 pub(crate) use sptune_tui as tui;
 
 mod album_list;

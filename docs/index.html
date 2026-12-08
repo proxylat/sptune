@@ -64,9 +64,9 @@
     </ul>
   </div>
   <div class="nav-section">
-    <div class="nav-section-title">Architecture</div>
+    <div class="nav-section-title">Engineering</div>
     <ul class="nav-list">
-      <li><a class="nav-item" href="#page-diagnostics">Architecture &amp; Profiling</a></li>
+      <li><a class="nav-item" href="#page-diagnostics">Profiling &amp; Security</a></li>
     </ul>
   </div>
 </aside>
@@ -110,7 +110,7 @@
     <ul>
       <li><strong>Official Spotify Web API only:</strong> Unlike clients that use unofficial protocols or bundle <code>librespot</code>, <code>sptune</code> uses only documented Spotify Web API endpoints with OAuth 2.0 PKCE (no client secret), avoiding account-ban risk.</li>
       <li><strong>Zero-FPS idle and sub-millisecond rendering:</strong> When paused and idle, <code>sptune</code> stops redrawing completely. While playing, the playbar redraws once per second when the visible second changes. Viewport-only table building and direct <code>Frame::buffer_mut()</code> writes render a 2,000-track playlist in ~0.78 ms.</li>
-      <li><strong>Minimal API traffic:</strong> 7-day coalesced disk caches (<code>library_cache.json</code> and <code>playlist_cache_v2.json</code>) paint playlists and saved libraries immediately on open, then reconcile changes in the background with <code>snapshot_id</code> and tail probes.</li>
+      <li><strong>Minimal API traffic &amp; piggybacked sync:</strong> 7-day disk caches (<code>library_cache.json</code> and <code>playlists_v3/</code>) paint playlists, user profile, and saved libraries on frame 1. Every 15s while focused (0 calls when unfocused; instant on focus regain with 15s cooldown), a single <code>GET /v1/me/playlists?limit=50</code> request piggybacks two jobs at once: refreshing the sidebar list AND acting as a 50-playlist batch <code>snapshot_id</code> probe, eliminating separate per-playlist <code>GET /v1/playlists/{id}?fields=snapshot_id</code> roundtrips.</li>
       <li><strong>Zero-token state updates:</strong> Linux MPRIS (<code>zbus</code>), Windows GSMTC (<code>win-gsmtc</code>), and local Soloist WebSockets push track and state changes without spending Web API rate-limit tokens.</li>
     </ul>
 
@@ -142,7 +142,7 @@
   • rspotify PKCE client      • Linux zbus MPRIS          • Custom Chromium flags
   • Owned token refresh       • Windows win-gsmtc         • Suspend idle children
   • LibraryCache (7d JSON)    • Soloist local WebSocket   • Trim working set RAM
-  • PlaylistCache (20 LRU)      (replaces 5s API poll)    • Linux cgroup v2 cap</pre>
+  • PlaylistCache (30 LRU)      (replaces 5s API poll)    • Linux cgroup v2 cap</pre>
       </div>
     </div>
 
@@ -152,7 +152,7 @@
         <tr><th>Capability</th><th>Implementation</th></tr>
         <tr><td>Authentication</td><td>OAuth 2.0 Authorization Code with PKCE via local callback server (<code>http://127.0.0.1:8888/callback</code>). Owned token refresh with <code>refresh_token</code> carry-over and poisoned-cache auto-recovery</td></tr>
         <tr><td>Playlist playback accuracy</td><td>Context playback uses <code>Offset::Uri</code> (<code>IoEvent::StartPlaybackAt</code>) rather than numeric indices, guaranteeing the exact song plays regardless of client-side sorting or unavailable tracks</td></tr>
-        <tr><td>Caching &amp; reconciliation</td><td><code>LibraryCache</code> (playlists, liked songs, albums, shows) and <code>PlaylistCache</code> (20-playlist LRU with coalesced async writes, 7-day TTL) reconciled via <code>snapshot_id</code> tail probes; bypassable with <code>--no-cache</code></td></tr>
+        <tr><td>Caching &amp; reconciliation</td><td><code>LibraryCache</code> (playlists, user profile, liked songs, albums, shows) and shared <code>PlaylistCache</code> (<code>playlists_v3/</code>, 30-playlist LRU, 7-day TTL). A piggybacked 15s <code>GET /v1/me/playlists?limit=50</code> sync doubles as a 50-playlist batch <code>snapshot_id</code> probe to live-reconcile external edits (tail appends and full replacements); bypassable with <code>--no-cache</code></td></tr>
         <tr><td>Mouse &amp; keyboard parity</td><td>Single-click rows, headers (sort by Title/Artist/Album/Date Added/Length), draggable playbar scrubber, draggable scrollbars, draggable sidebar/library dividers, plus full vim-style remappable keys</td></tr>
         <tr><td>"For You" hub</td><td>Curated Made For You hub supporting user-added custom playlists via the Ctrl+V paste box</td></tr>
         <tr><td>Synced lyrics &amp; Music View</td><td>Press <kbd>Tab</kbd> (or click the playbar track title) to open the full-screen time-synced lyrics and track details view</td></tr>
@@ -361,7 +361,7 @@
         <tr><td><strong>Song / Album / Episode Tables</strong></td><td>Click any row to select and play immediately. Click column headers (<code>Title</code>, <code>Artist</code>, <code>Album</code>, <code>Date Added</code>, <code>Length</code>) to sort ascending/descending. Click <code>+</code> / <code>✓</code> to add to a playlist, or <code>✕</code> to remove from a playlist.</td></tr>
         <tr><td><strong>In-Playlist Search Box</strong></td><td>Click the <code>│ Search playlist │</code> box embedded in the playlist border title (or press <kbd>Ctrl+f</kbd>) to filter tracks in real time; click <code>✕</code> inside the box to clear.</td></tr>
         <tr><td><strong>Playbar &amp; Scrubber</strong></td><td>Click or drag anywhere along the progress bar to seek. Click transport buttons (<code>⏮</code>, <code>▶/⏸</code>, <code>⏭</code>, <code>🔀</code>, <code>🔁</code>, <code>♥</code>), drag the volume bar, click the track title to toggle Music View (synced lyrics), or click the <code>Processes</code> pill to suspend/resume Spotify helpers.</td></tr>
-        <tr><td><strong>Resizable &amp; Collapsible Sidebar</strong></td><td>Drag the vertical sidebar border to resize width, or drag the horizontal separator between <code>Library</code> and <code>Playlists</code> to adjust height. Click <code>≡</code> on the Library header (or press <kbd>\</kbd>) to collapse the sidebar into compact numbered mode. Click <code>♻</code> on Library or Playlists to force an API refresh.</td></tr>
+        <tr><td><strong>Resizable &amp; Collapsible Sidebar</strong></td><td>Drag the vertical sidebar border to resize width, or drag the horizontal separator between <code>Library</code> and <code>Playlists</code> to adjust height. Press <kbd>Ctrl</kbd>+<kbd>p</kbd> on a playlist to pin/unpin it to the top (prefixed with <code>* </code>, persisted in <code>state.json</code>). Click <code>≡</code> on the Library header (or press <kbd>\</kbd>) to collapse the sidebar into compact numbered mode. Click <code>♻</code> on Library or Playlists to force an API refresh.</td></tr>
         <tr><td><strong>Scrollbars</strong></td><td>Website-style scrollbars appear automatically on overflow in tables, playlists, and the settings menu; click or drag the thumb to scroll.</td></tr>
       </table>
     </div>
@@ -577,7 +577,7 @@
         <tr><td><code>sptune list --playlists</code> (<code>-p</code>)</td><td>List your saved playlists (default format: <code>%p (%u)</code>)</td></tr>
         <tr><td><code>sptune list --liked [--limit 1..50]</code></td><td>List your liked songs (default format: <code>%t - %a (%u)</code>)</td></tr>
         <tr><td><code>sptune search &lt;QUERY&gt; --tracks|--albums|--artists|--playlists|--shows [--limit 1..50]</code></td><td>Search Spotify in the specified category and format each result with <code>-f, --format</code></td></tr>
-        <tr><td><code>sptune clean-cache</code></td><td>Delete <code>~/.config/sptune/library_cache.json</code> and <code>playlist_cache_v2.json</code></td></tr>
+        <tr><td><code>sptune clean-cache</code></td><td>Delete <code>~/.config/sptune/library_cache.json</code> and <code>playlists_v3/</code></td></tr>
       </table>
     </div>
 
@@ -623,7 +623,7 @@
         <tr><td><code>client.yml</code></td><td>Spotify PKCE <code>client_id</code>, callback <code>port</code> (default <code>8888</code>), and optional <code>soloist_api_key</code></td></tr>
         <tr><td><code>.spotify_token_cache.json</code></td><td>Cached OAuth 2.0 PKCE access &amp; refresh token (auto-refreshed with <code>refresh_token</code> carry-over)</td></tr>
         <tr><td><code>state.json</code></td><td>Single-save session snapshot written on clean exit (gear-menu toggles, sidebar dimensions, last page/sort/track, custom "For You" playlists)</td></tr>
-        <tr><td><code>library_cache.json</code> / <code>playlist_cache_v2.json</code></td><td>7-day metadata caches for library lists and up to 20 LRU playlists</td></tr>
+        <tr><td><code>library_cache.json</code> / <code>playlists_v3/</code></td><td>7-day metadata caches for library lists, user profile, and up to 30 LRU playlists</td></tr>
         <tr><td><code>chromium_flags.yml</code></td><td>Optional custom Chromium startup flags override for the official Spotify desktop app</td></tr>
         <tr><td><code>sptune.log</code></td><td>Timestamped runtime error &amp; warning log (auto-rotated to <code>sptune.log.old</code> at 1 MiB)</td></tr>
       </table>
@@ -642,6 +642,7 @@
         <tr><td><code>volume_increment:</code></td><td><code>10</code></td><td>Volume percentage step (<code>1..100</code>) for <kbd>-</kbd> and <kbd>+</kbd></td></tr>
         <tr><td><code>tick_rate_milliseconds:</code></td><td><code>250</code></td><td>Event loop tick interval in ms (must be <code>&lt; 1000</code>)</td></tr>
         <tr><td><code>playback_poll_secs:</code></td><td><code>5</code></td><td>Web API playback poll interval in seconds while playing (clamped <code>1..30</code>; suspended when Soloist WebSocket is active)</td></tr>
+        <tr><td><code>lastfm_api_key:</code></td><td><code>null</code></td><td>Optional Last.fm API key to enrich Now Playing metadata alongside zero-config MusicBrainz lookups</td></tr>
         <tr><td><code>enable_mouse:</code></td><td><code>true</code></td><td>Enable mouse clicks, wheel scrolling, hover highlights, and drag gestures</td></tr>
         <tr><td><code>enable_animations:</code></td><td><code>true</code></td><td>Enable hover row highlights and interactive sidebar resize handles</td></tr>
         <tr><td><code>enable_text_emphasis:</code></td><td><code>true</code></td><td>Apply bold emphasis styling to highlighted text</td></tr>
@@ -906,80 +907,95 @@
         </a>
         <a class="pager-link next" href="#page-diagnostics">
           <span class="pager-dir">Next &rarr;</span>
-          <span class="pager-title">Architecture &amp; Profiling</span>
+          <span class="pager-title">Profiling &amp; Security</span>
         </a>
       </nav>
     </footer>
   </section>
 
-  <!-- ==================== 10. ARCHITECTURE & PROFILING ==================== -->
+  <!-- ==================== 10. PROFILING & SECURITY ==================== -->
   <section class="doc-page" id="page-diagnostics">
     <header class="article-header">
-      <h1>Architecture &amp; Profiling</h1>
-      <p class="article-lede">Core engineering invariants, click-to-play URI offset resolution, cache design, and the Criterion / Iai-Callgrind benchmark suite.</p>
+      <h1>Profiling &amp; Security</h1>
+      <p class="article-lede">Two-tier performance profiling pipeline, deterministic regression gates, Linux bare-metal lab collectors, and 6-layer security &amp; structural quality guards.</p>
     </header>
 
-    <h2 id="arch-invariants">Event loop &amp; render pipeline invariants</h2>
+    <h2 id="prof-pipeline">Two-tier profiling pipeline</h2>
+    <p>Every report records raw measured numbers (<code>Min</code>, <code>Med</code>, <code>Avg</code>, <code>Max</code>, <code>StdDev</code>, sample count, host/OS metadata, and baseline delta) with zero suppressed warnings:</p>
     <ul>
-      <li><strong>Unlocked input wait &amp; batching:</strong> <code>start_ui()</code> waits on <code>events.next()</code> <em>before</em> locking <code>Arc&lt;Mutex&lt;App&gt;&gt;</code> so the background <code>Network</code> thread is never starved, then drains all queued events via <code>events.try_next()</code> into a single batch before drawing one frame.</li>
-      <li><strong>Viewport-only table building (<code>tui/tables.rs</code>):</strong> <code>draw_song_table</code> filters tracks in a single O(N) pass with a pre-lowercased needle (<code>App::track_matches_needle</code>), calls <code>Utc::now()</code> once per frame, and builds <code>TableItem</code>s only for the visible window <code>[offset..offset + viewport]</code>.</li>
-      <li><strong>Cassowary-free direct buffer rendering (<code>tui/widgets.rs</code>):</strong> <code>draw_table_window</code> writes header and visible row cells directly into <code>Frame::buffer_mut()</code> at fixed column offsets, bypassing <code>ratatui::widgets::Table::render</code> and its <code>kasuari</code> constraint solver. Main layout, header, and sidebar splits use direct integer <code>Rect</code> arithmetic.</li>
+      <li><strong>Tier 1 — CI &amp; local commit gate (<code>perf/run-perf.sh --mode ci</code>):</strong>
+        <ul>
+          <li><strong><code>iai-callgrind</code> (<code>benches/iai.rs</code>):</strong> Deterministic Valgrind instruction-count (<code>Ir</code>) gate on pull requests (<code>&le; +2%</code>).</li>
+          <li><strong><code>GlobalAlloc</code> counter (<code>benches/alloc.rs</code>):</strong> Exact per-frame and per-tick heap allocation counts and bytes.</li>
+          <li><strong>Criterion suites (<code>--quick</code> in CI):</strong> <code>render</code>, <code>cache</code>, <code>tick</code>, <code>config</code>, <code>latency</code> (TTFD + input-to-frame), <code>network</code> (Soloist WS RTT + HTTP keep-alive), and <code>audio</code> (FFT spectral invariants).</li>
+          <li><strong>Cold-start &amp; binary size:</strong> Built-in cold-start timing loop and stripped release binary size tracking, summarized by <code>perf/summarize.py</code> and gated by <code>perf/delta.py --auto-ratchet</code>.</li>
+        </ul>
+      </li>
+      <li><strong>Tier 2 — Dedicated Linux bare-metal lab (<code>perf/linux/capture-lab.sh</code>):</strong>
+        <ul>
+          <li><strong>Hardware PMU &amp; flamegraphs:</strong> <code>perf stat</code> (cycles, IPC, cache/branch misses) and native <code>perf</code> + <code>inferno</code> SVG / differential flamegraphs.</li>
+          <li><strong>Heap &amp; syscall profiling:</strong> <code>valgrind --tool=massif</code> (+ <code>ms_print</code>), optional <code>--tool=dhat</code>, <code>strace -c</code> syscall histograms, and rootless <code>bpftrace</code> (<code>sched_switch</code> + TCP).</li>
+          <li><strong>Live network, audio &amp; RSS probes:</strong> <code>net-probe.sh</code> (DNS/TCP/TLS/TTFB + <code>ss -ti</code>), cross-OS audio sink probes (Linux <code>pw-top</code>/<code>pactl</code>, Windows WASAPI, macOS CoreAudio), and <code>perf/bench_perf.sh</code> (<code>/proc</code> PSS/RSS/CPU% vs Spotify Desktop).</li>
+        </ul>
+      </li>
     </ul>
 
-    <h2 id="playback-offset">Click-to-Play URI offset invariant</h2>
-    <p>Clicking or pressing <kbd>Enter</kbd> on a song inside a playlist uses <strong><code>Offset::Uri</code></strong> via <code>IoEvent::StartPlaybackAt(context_uri, track_uri)</code> instead of a numeric index (<code>Offset::Position</code>):</p>
-    <div class="code-block">
-      <div class="code-bar">
-        <span class="code-title">Playlist click-to-play dispatch path</span>
-        <button type="button" class="copy-btn">Copy</button>
-      </div>
-      <div class="tab-pane active">
-        <pre>IoEvent::StartPlaybackAt(context_uri, track_uri)
-  ──► Network::start_playback_at()
-    ──► spotify.start_context_playback(cid, device, Some(Offset::Uri(track_uri)), None)</pre>
-      </div>
-    </div>
-    <p><strong>Why:</strong> Numeric positions computed from <code>track_table_raw_index</code> drifted from Spotify's internal index whenever the local disk cache held stale <code>is_playable: false</code> flags or when the user sorted a playlist client-side (e.g., by <code>Date Added</code> or <code>Title</code>). Resolving by track URI in <code>MyPlaylists</code>, <code>PlaylistSearch</code>, and <code>MadeForYou</code> guarantees the exact displayed track plays every time.</p>
+    <h2 id="prof-thresholds">CI vs Linux lab gate thresholds</h2>
+    <table>
+      <thead>
+        <tr><th>Metric class</th><th>CI (<code>--mode ci</code>)</th><th>Linux lab (<code>--mode lab</code>)</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>Build warnings, test failures, <code>ast-grep</code> findings, audio invariants</td><td><code>0</code> (strict)</td><td><code>0</code> (strict)</td></tr>
+        <tr><td><code>cargo-audit</code> CVEs, <code>semgrep</code> findings, <code>ripwire</code> delta</td><td><code>no_increase</code></td><td><code>no_increase</code></td></tr>
+        <tr><td><code>iai-callgrind</code> instruction count (<code>Ir</code>)</td><td><code>&gt; +2%</code></td><td><code>&gt; +2%</code></td></tr>
+        <tr><td>Per-frame / per-tick heap <code>alloc_count</code> &amp; <code>alloc_bytes</code></td><td><code>&gt; +5%</code></td><td><code>&gt; +2%</code></td></tr>
+        <tr><td>Stripped release binary size</td><td><code>&gt; +5%</code></td><td><code>&gt; +2%</code></td></tr>
+        <tr><td>Loopback WS / HTTP / TTFD / FFT / Criterion median latency</td><td><code>&gt; +35%</code></td><td><code>&gt; +10%</code></td></tr>
+        <tr><td>Hardware PMU <code>cycles</code></td><td><code>n/a</code></td><td><code>&gt; +15%</code></td></tr>
+      </tbody>
+    </table>
 
-    <h2 id="caches">Coalesced caches &amp; Developer Request Log</h2>
-    <ul>
-      <li><strong>Zero-clone cache reads:</strong> <code>LibraryCache::get_typed</code> deserializes directly from borrowed <code>&amp;entry.items</code> (<code>Vec::&lt;T&gt;::deserialize(&amp;entry.items)</code>) without cloning the <code>serde_json::Value</code> tree.</li>
-      <li><strong>Coalesced async playlist writes:</strong> <code>PlaylistCache::update</code> caps cached playlists at 20 (evicting oldest <code>fetched_at</code> LRU) and coalesces disk writes onto a background thread so multi-page playlist loads never block the <code>Network</code> runtime.</li>
-      <li><strong>Developer Request Log:</strong> Enable <strong>Developer View</strong> in the <code>⚙️</code> Settings menu to open a live 25% right-hand split showing token-bucket rate-limit capacity, cooldowns, and timestamp-grouped Web API requests.</li>
-    </ul>
+    <h2 id="sec-guards">Security &amp; structural quality guards</h2>
+    <p>Six automated guards run locally via <code>./perf/verify-commit.sh</code> and on every PR in <code>.github/workflows/ci.yml</code>:</p>
+    <ol>
+      <li><strong><code>ast-grep</code> banked structural rules (<code>sgconfig.yml</code> + <code>rules/</code>):</strong> Blocks <code>#[allow(...)]</code> suppressions (<code>no-allow-suppression</code>), TLS verification bypasses (<code>no-danger-accept-invalid-certs</code>), leftover <code>dbg!</code> macros (<code>no-dbg-macro</code>), secret printing (<code>no-secret-println</code>), blocking sleeps on the UI thread (<code>no-thread-sleep-in-tui</code>), and unfinished <code>todo!</code>/<code>unimplemented!</code> panics.</li>
+      <li><strong><code>semgrep</code> blocking Rust security scan:</strong> Runs <code>semgrep --config r/rust --error</code> across <code>src/</code> and <code>crates/</code> in CI; any finding fails the build.</li>
+      <li><strong><code>cargo-audit</code> CVE scanning:</strong> Checks <code>Cargo.lock</code> against the RustSec advisory database on every commit gate.</li>
+      <li><strong><code>cargo-deny</code> supply-chain policy (<code>deny.toml</code>):</strong> Enforces an explicit SPDX license allowlist, restricts dependencies to <code>crates.io</code> only (no unknown registries or git sources), and flags banned/duplicate crates.</li>
+      <li><strong><code>ripwire</code> structural quality delta:</strong> Tracks architectural coupling and complexity deltas across <code>src/**</code> and <code>crates/**</code> (<code>--quality-delta</code>).</li>
+      <li><strong>Zero-warning compiler, Clippy &amp; OAuth PKCE policy:</strong> Enforces <code>cargo clippy --workspace --all-targets -- -D warnings</code> and <code>RUSTFLAGS="-D warnings" cargo test --workspace --locked</code> across Linux, Windows, and macOS, using OAuth 2.0 PKCE exclusively (no client secret stored or transmitted).</li>
+    </ol>
 
-    <h2 id="benches-profiling">Benchmarks, CI gates &amp; profiling</h2>
-    <p>Pull requests are gated in CI by deterministic <code>iai-callgrind</code> instruction counts (must not regress <code>Ir</code> &gt; 2%), strict <code>clippy</code> with <code>-D warnings</code>, and the unit test suite:</p>
-
+    <h2 id="prof-commands">Verification &amp; profiling commands</h2>
     <div class="code-block">
       <div class="code-bar">
         <div class="tab-list" role="tablist">
-          <button type="button" class="tab-btn active" role="tab">Verification &amp; CI gates</button>
-          <button type="button" class="tab-btn" role="tab">Benchmarks &amp; perf</button>
+          <button type="button" class="tab-btn active" role="tab">Verification &amp; security</button>
+          <button type="button" class="tab-btn" role="tab">Benchmarks &amp; Linux lab</button>
         </div>
         <button type="button" class="copy-btn">Copy</button>
       </div>
 
       <div class="tab-pane active">
-        <pre><span class="comment"># Formatting check (2-space rustfmt gate)</span>
-<span class="cmd">rustfmt</span> --check benches/*.rs src/lib.rs src/tui/*.rs
+        <pre><span class="comment"># Full local CI-parity pre-push gate (fmt + clippy + tests + security + delta)</span>
+<span class="cmd">./perf/verify-commit.sh</span>
 
-<span class="comment"># Zero-warning Clippy across lib, bin, tests, and benches</span>
-<span class="cmd">cargo clippy</span> --all-targets -- -D warnings
-
-<span class="comment"># Full unit test suite (lib + bin tests)</span>
-<span class="cmd">RUSTFLAGS</span>=<span class="str">"-D warnings"</span> <span class="cmd">cargo test</span> --locked</pre>
+<span class="comment"># Static structural &amp; security guards</span>
+<span class="cmd">ast-grep</span> scan
+<span class="cmd">semgrep</span> --config r/rust --error src/ crates/
+<span class="cmd">cargo deny</span> check licenses sources bans
+<span class="cmd">cargo audit</span></pre>
       </div>
 
       <div class="tab-pane">
-        <pre><span class="comment"># Deterministic instruction-count benchmark suite (Iai-Callgrind)</span>
+        <pre><span class="comment"># Deterministic instruction-count &amp; heap-allocation suites</span>
 <span class="cmd">cargo bench</span> --bench iai
+<span class="cmd">cargo bench</span> --bench alloc
 
-<span class="comment"># Wall-clock Criterion suites (render, cache, tick, config)</span>
-<span class="cmd">cargo bench</span> --bench render --bench cache --bench tick -- --quick
-
-<span class="comment"># Linux bare-metal lab collector (perf, inferno, valgrind, probes)</span>
-<span class="cmd">./perf/linux/capture-lab.sh</span></pre>
+<span class="comment"># Linux bare-metal lab (PMU perf stat, inferno SVG, massif/dhat, strace, bpftrace)</span>
+<span class="cmd">./perf/linux/capture-lab.sh</span>
+<span class="cmd">./perf/linux/capture-lab.sh</span> --with-dhat</pre>
       </div>
     </div>
 
@@ -1049,10 +1065,10 @@
     <li style="display:none"><a class="toc-link" data-page="desktop" href="#desktop-sweeper">4-second sweeper &amp; memory caps</a></li>
     <li style="display:none"><a class="toc-link" data-page="desktop" href="#desktop-config">spotify:</a></li>
 
-    <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#arch-invariants">Event loop &amp; render invariants</a></li>
-    <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#playback-offset">Click-to-Play URI offset</a></li>
-    <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#caches">Coalesced caches &amp; Request Log</a></li>
-    <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#benches-profiling">Benchmarks, CI gates &amp; perf</a></li>
+    <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#prof-pipeline">Two-tier profiling pipeline</a></li>
+    <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#prof-thresholds">CI vs Linux lab thresholds</a></li>
+    <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#sec-guards">Security &amp; quality guards</a></li>
+    <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#prof-commands">Verification &amp; profiling commands</a></li>
   </ul>
 </aside>
 

@@ -302,7 +302,11 @@ impl KittyThumbCache {
     let mut seen = std::collections::HashSet::new();
     for id in self.active_ids.drain(..).chain(self.ids.values().copied()) {
       if seen.insert(id) {
-        let _ = write!(out, "{}", kitty_apc(&format!("a=d,d=I,i={id},q=2"), is_tmux));
+        let _ = write!(
+          out,
+          "{}",
+          kitty_apc(&format!("a=d,d=I,i={id},q=2"), is_tmux)
+        );
       }
     }
     self.ids.clear();
@@ -384,11 +388,7 @@ impl KittyThumbCache {
               kitty_apc(&format!("a=t,f=100,i={id},q=2,m={more};{chunk}"), is_tmux)
             );
           } else {
-            let _ = write!(
-              out,
-              "{}",
-              kitty_apc(&format!("m={more};{chunk}"), is_tmux)
-            );
+            let _ = write!(out, "{}", kitty_apc(&format!("m={more};{chunk}"), is_tmux));
           }
           off = end;
         }
@@ -549,7 +549,11 @@ pub fn pick_thumb_url(images: &[rspotify::model::Image]) -> Option<String> {
     .filter(|i| !i.url.is_empty())
     .min_by_key(|i| {
       let w = i.width.unwrap_or(640);
-      if w >= 64 { w } else { u32::MAX }
+      if w >= 64 {
+        w
+      } else {
+        u32::MAX
+      }
     })
     .map(|i| i.url.clone())
 }
@@ -654,7 +658,7 @@ pub async fn fetch(url: &str) -> Result<DynamicImage> {
   let owned = bytes.to_vec();
   let for_disk = owned.clone();
   let cache_path = cache_file(url);
-  // Write raw CDN bytes to disk in the background so display never waits on disk I/O or re-encoding.
+  // Write raw CDN bytes to disk in the background so display never waits on disk I/O or re-encod...
   tokio::spawn(async move {
     let _ = tokio::task::spawn_blocking(move || {
       if let Some(parent) = cache_path.parent() {
@@ -857,7 +861,9 @@ mod tests {
     let first = cache.diff_sequence(&desired, caps, &loader, false).unwrap();
     assert!(first.contains("a=t,f=100,i=100"));
     assert!(first.contains("a=p,i=100,p=1"));
-    assert!(cache.diff_sequence(&desired, caps, &loader, false).is_none());
+    assert!(cache
+      .diff_sequence(&desired, caps, &loader, false)
+      .is_none());
 
     let clear = cache.invalidate(false);
     assert!(clear.contains("a=d,d=I,i=100"));

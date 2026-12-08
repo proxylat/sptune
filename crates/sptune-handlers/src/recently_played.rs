@@ -1,5 +1,5 @@
-use crate::app::App;
 use super::{common_key_events, original_track_id};
+use crate::app::App;
 use crate::{backend::IoEvent, event::Key, tui::group_consecutive_plays};
 use anyhow::anyhow;
 use rspotify::model::{Id, PlayHistory};

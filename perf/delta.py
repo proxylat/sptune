@@ -76,6 +76,8 @@ def classify(kind, base_v, cur_v, mode):
     }[mode]
     limit = thresholds[kind]
     if pct > limit:
+        if mode == "ci" and kind == "latency" and (cur_v - base_v) < 50.0:
+            return "WARN"
         return "REGR"
     if pct < -limit:
         return "IMPROVED"

@@ -306,10 +306,18 @@ fn track_fields_row(f: TrackFields) -> BackupRow {
 }
 
 fn escape_csv(field: &str) -> String {
-  if field.contains(['"', ',', '\n', '\r']) {
-    format!("\"{}\"", field.replace('"', "\"\""))
+  let neutralized: std::borrow::Cow<'_, str> = if field
+    .starts_with(['=', '+', '-', '@', '\t', '\r'])
+    || field.trim_start().starts_with(['=', '+', '-', '@'])
+  {
+    std::borrow::Cow::Owned(format!("'{field}"))
   } else {
-    field.to_string()
+    std::borrow::Cow::Borrowed(field)
+  };
+  if neutralized.contains(['"', ',', '\n', '\r']) {
+    format!("\"{}\"", neutralized.replace('"', "\"\""))
+  } else {
+    neutralized.into_owned()
   }
 }
 
@@ -373,6 +381,26 @@ mod tests {
     assert_eq!(escape_csv("plain"), "plain");
     assert_eq!(escape_csv("a,b"), "\"a,b\"");
     assert_eq!(escape_csv("say \"hi\""), "\"say \"\"hi\"\"\"");
+  }
+
+  #[test]
+  fn csv_neutralizes_formula_injection() {
+    assert_eq!(escape_csv("=CMD|' /C calc'!A0"), "'=CMD|' /C calc'!A0");
+    assert_eq!(
+      escape_csv("=CMD|' /C calc'!A0,1"),
+      "\"'=CMD|' /C calc'!A0,1\""
+    );
+    assert_eq!(escape_csv("+1"), "'+1");
+    assert_eq!(escape_csv("-1"), "'-1");
+    assert_eq!(escape_csv("@SUM(A1:A2)"), "'@SUM(A1:A2)");
+    assert_eq!(escape_csv("\t=1+1"), "'\t=1+1");
+    assert_eq!(escape_csv("\r=1+1"), "\"'\r=1+1\"");
+    assert_eq!(
+      escape_csv("  =HYPERLINK(\"x\")"),
+      "\"'  =HYPERLINK(\"\"x\"\")\""
+    );
+    assert_eq!(escape_csv("Normal Track Title"), "Normal Track Title");
+    assert_eq!(escape_csv(""), "");
   }
 
   #[test]

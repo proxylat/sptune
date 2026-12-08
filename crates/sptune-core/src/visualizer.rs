@@ -34,8 +34,6 @@ const VIZ_RATE: f32 = 44100.0;
 /// Retry capture setup at most this often while the view stays open.
 const VIZ_RETRY: Duration = Duration::from_secs(5);
 
-// Render physics: exponential body smoothing (fast attack, slow decay)
-// plus ballistic peak caps (launch on rise, gravity fall, brief apex hold).
 const BODY_RISE: f32 = 18.0;
 const BODY_FALL: f32 = 6.5;
 const CAP_LAUNCH_BASE: f32 = 0.8;
@@ -45,8 +43,6 @@ const CAP_GRAVITY: f32 = 6.5;
 const CAP_APEX_HOLD: f32 = 0.08;
 const CAP_EPS: f32 = 0.01;
 const WAVE_SMOOTH: f32 = 5.0;
-// Winamp LED matrix: chunkier body smoothing, quantized peak caps that
-// hold at the apex then fall at constant speed.
 const LED_RISE: f32 = 30.0;
 const LED_FALL: f32 = 10.0;
 const LED_PEAK_HOLD: f32 = 0.45;
@@ -327,15 +323,12 @@ impl VizState {
   fn advance(&mut self, dt: f32) {
     for i in 0..VIZ_BINS {
       let target = self.levels[i].clamp(0.0, 1.0);
-      // Shared smoothed body (bar modes).
       let rate = if target > self.smooth[i] {
         BODY_RISE
       } else {
         BODY_FALL
       };
       self.smooth[i] += (target - self.smooth[i]) * (1.0 - (-rate * dt).exp());
-      // Ballistic caps: launch when landed and the bar rises, integrate
-      // gravity, hold briefly at the apex, land back on the body.
       let body = self.smooth[i];
       if self.cap_vel[i] == 0.0 && self.cap_pos[i] <= body + CAP_EPS && target > self.cap_pos[i] {
         let delta = target - self.cap_pos[i];
@@ -361,7 +354,6 @@ impl VizState {
           self.cap_hold[i] = 0.0;
         }
       }
-      // LED matrix: snappier body, peaks snap then hold + linear fall.
       let rate = if target > self.led_body[i] {
         LED_RISE
       } else {
@@ -484,8 +476,6 @@ impl VizState {
   /// Start capture if needed and refresh the snapshot. Cheap: one lock;
   /// a failed setup retries at most every few seconds.
   pub fn poll(&mut self) {
-    // Reap a finished worker so a silently died thread respawns (with
-    // backoff, not a hot loop).
     if let Some(w) = &self.worker {
       let dead = w.thread.as_ref().is_some_and(|t| t.is_finished());
       if dead {
@@ -706,8 +696,6 @@ fn capture_loop(
   let mut errs = 0u32;
   while !stop.load(Ordering::Relaxed) {
     if simple.read(&mut raw).is_err() {
-      // Transient underruns happen; only give up after a sustained failure
-      // so one hiccup no longer kills the bars forever.
       errs += 1;
       if errs > 50 {
         break;
@@ -730,7 +718,6 @@ fn capture_loop(
       *l = (snapshot, wave_snap);
     }
   }
-  // Whatever ended the loop, don't leave stale levels behind.
   if let Ok(mut l) = levels.lock() {
     *l = ([0.0; VIZ_BINS], [0.0; VIZ_WAVE_LEN]);
   }
@@ -745,8 +732,6 @@ fn trigger_wave(samples: &[f32]) -> [f32; VIZ_WAVE_LEN] {
     return out;
   }
   let half = samples.len() / 2;
-  // 8-tap moving average for trigger detection only so polyphonic treble noise
-  // doesn't cause the phase lock to jump every frame.
   let lp = |i: usize| -> f32 {
     let mut sum = 0.0f32;
     for k in 0..8 {
@@ -780,9 +765,7 @@ fn analyze(
   peaks: &mut [f32; VIZ_BINS],
   agc_peak: &mut f32,
 ) -> [f32; VIZ_BINS] {
-  // Log-spaced bins, 30Hz..16kHz with perceptual treble tilt + rolling
-  // AGC peak so beats punch and quiet passages drop naturally while
-  // silence remains strictly 0.0.
+  // Log-spaced bins, 30Hz..16kHz with perceptual treble tilt + rolling AGC peak so beats punch a...
   fft.process(buf);
   let mut raw = [0.0f32; VIZ_BINS];
   let mut frame_max = 0.0f32;
@@ -798,14 +781,11 @@ fn analyze(
       }
       m
     } else {
-      // Sub-bin bass bands (< 1 FFT bin wide) interpolate between adjacent
-      // FFT bins instead of slicing an empty `&buf[k..k]`.
       let a = buf[lo].norm();
       let c = buf[(lo + 1).min(VIZ_WINDOW / 2)].norm();
       let frac = (0.5 * (lo_f + hi_f) - lo as f32).clamp(0.0, 1.0);
       a + (c - a) * frac
     };
-    // Gentle treble tilt (+160% at top bin) counters natural pink-noise rolloff.
     let tilt = 1.0 + 1.6 * (b as f32 / VIZ_BINS as f32);
     let v = (mag / (VIZ_WINDOW as f32 * 0.25)) * tilt;
     *slot = v;
@@ -860,7 +840,6 @@ fn capture_loop_windows(
   let mut buf = vec![Complex::new(0.0, 0.0); VIZ_WINDOW];
   let mut peaks = [0.0f32; VIZ_BINS];
   let mut agc_peak = 0.06f32;
-  // f32 stereo frames: 8 bytes each.
   let mut queue: VecDeque<u8> = VecDeque::with_capacity(VIZ_WINDOW * 8 * 4);
   while !stop.load(Ordering::Relaxed) {
     if capture.read_from_device_to_deque(&mut queue).is_err() {
@@ -870,7 +849,6 @@ fn capture_loop_windows(
       std::thread::sleep(Duration::from_millis(10));
       continue;
     }
-    // Drain::as_slice doesn't exist; linearize first, then drain.
     let contig = queue.make_contiguous();
     let mut wave_snap = [0.0f32; VIZ_WAVE_LEN];
     let stride = VIZ_WINDOW / VIZ_WAVE_LEN;
@@ -880,7 +858,6 @@ fn capture_loop_windows(
       .iter()
       .enumerate()
     {
-      // Left channel only; loopback is system audio, mono is enough to see.
       let v = f32::from_le_bytes([frame[0], frame[1], frame[2], frame[3]]);
       if i % stride == 0 && i / stride < VIZ_WAVE_LEN {
         wave_snap[i / stride] = v;
@@ -983,7 +960,6 @@ mod tests {
     let mut peaks = [0.0f32; VIZ_BINS];
     let mut agc = 0.06f32;
     let levels = analyze(&mut buf, &fft, &mut peaks, &mut agc);
-    // Bin containing 440Hz: 24*ln(440/30)/ln(16000/30) ≈ 10.3 → bin 10.
     let hot = levels
       .iter()
       .enumerate()
@@ -1040,9 +1016,29 @@ mod tests {
     assert_eq!(
       seen,
       vec![
-        "Bars", "Peak", "Mirror", "Trace", "Spectrum", "Crest", "Pulse", "Horizon", "Vector",
-        "Mandala", "Phosphor", "Snowflake", "Cusp", "Lissajous", "Vortex", "Torus", "Prism",
-        "Fibonacci", "Bricks", "Columns", "Ascii", "LED", "Off",
+        "Bars",
+        "Peak",
+        "Mirror",
+        "Trace",
+        "Spectrum",
+        "Crest",
+        "Pulse",
+        "Horizon",
+        "Vector",
+        "Mandala",
+        "Phosphor",
+        "Snowflake",
+        "Cusp",
+        "Lissajous",
+        "Vortex",
+        "Torus",
+        "Prism",
+        "Fibonacci",
+        "Bricks",
+        "Columns",
+        "Ascii",
+        "LED",
+        "Off",
       ]
     );
     assert_eq!(m.cycle(), VizMode::Bars);
@@ -1066,11 +1062,8 @@ mod tests {
     let mut viz = VizState::new();
     viz.levels = [0.9; VIZ_BINS];
     viz.advance(1.0 / 30.0);
-    // Smooth attack moves the body steadily in one 33ms frame.
     assert!(viz.smooth(0) > 0.35, "body too slow: {}", viz.smooth(0));
-    // A landed cap launches upward off a rising bar.
     assert!(viz.cap(0) >= 0.9, "cap didn't launch: {}", viz.cap(0));
-    // Silence decays the body back down.
     viz.levels = [0.0; VIZ_BINS];
     for _ in 0..120 {
       viz.advance(1.0 / 30.0);
@@ -1086,13 +1079,11 @@ mod tests {
     let (_, peak) = viz.led(0);
     assert!(peak >= 0.5, "led peak never rose: {peak}");
     viz.levels = [0.0; VIZ_BINS];
-    // Hold (0.45s) keeps the peak pinned for the first 10 frames...
     for _ in 0..10 {
       viz.advance(1.0 / 30.0);
     }
     let (_, held) = viz.led(0);
     assert!(held > 0.3, "led peak fell during hold: {held}");
-    // After the 0.45s hold window expires, the peak must fall back down.
     for _ in 0..45 {
       viz.advance(1.0 / 30.0);
     }
@@ -1136,7 +1127,6 @@ mod tests {
     assert!(viz.time > std::f64::consts::TAU);
     assert!(viz.cusp_beat_phase > 0.5);
 
-    // Simulate a sharp beat onset.
     viz.levels = [0.95; VIZ_BINS];
     viz.advance(1.0 / 30.0);
     assert_eq!(viz.cusp_beat_phase, 0.0);

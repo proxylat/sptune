@@ -94,7 +94,7 @@ async fn auto_install() -> Result<Option<PathBuf>> {
     .error_for_status()?
     .bytes()
     .await?;
-  let tmp = std::env::temp_dir().join(format!("sptune_soloist_{}.tar.gz", std::process::id()));
+  let tmp = dir.join(format!(".soloist_{}.tar.gz", std::process::id()));
   std::fs::write(&tmp, &bytes)?;
   let status = std::process::Command::new("tar")
     .args(["-xzf", &tmp.to_string_lossy(), "-C", &dir.to_string_lossy()])

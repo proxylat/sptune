@@ -154,7 +154,7 @@
     configuration: "Configuration (YAML)",
     soloist: "Soloist (Headless Linux)",
     desktop: "Desktop Optimization",
-    diagnostics: "Architecture & Profiling"
+    diagnostics: "Profiling & Security"
   };
 
   function showPage(name, activeId) {
@@ -288,18 +288,24 @@
     return s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   }
 
-  function escReg(s) {
-    return s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  function findNextTerm(low, needles, from) {
+    var bestIdx = -1;
+    var bestLen = 0;
+    for (var i = 0; i < needles.length; i++) {
+      var idx = low.indexOf(needles[i], from);
+      if (idx !== -1 && (bestIdx === -1 || idx < bestIdx || (idx === bestIdx && needles[i].length > bestLen))) {
+        bestIdx = idx;
+        bestLen = needles[i].length;
+      }
+    }
+    return bestIdx === -1 ? null : { index: bestIdx, length: bestLen };
   }
 
   function flashTerms(id, terms) {
-    if (!terms.length) return;
+    var needles = terms.filter(Boolean).map(function (w) { return w.toLowerCase(); });
+    if (!needles.length) return;
     var h = document.getElementById(id);
     if (!h) return;
-    var re;
-    try {
-      re = new RegExp("(" + terms.map(escReg).join("|") + ")", "gi");
-    } catch (e) { return; }
     var spans = [];
     var roots = [h];
     var n = h.nextSibling;
@@ -318,21 +324,24 @@
       var texts = [];
       while (walker.nextNode()) texts.push(walker.currentNode);
       texts.forEach(function (t) {
-        if (!t.nodeValue || !re.test(t.nodeValue)) return;
-        re.lastIndex = 0;
+        var val = t.nodeValue;
+        if (!val) return;
+        var low = val.toLowerCase();
+        var m = findNextTerm(low, needles, 0);
+        if (!m) return;
         var frag = document.createDocumentFragment();
         var last = 0;
-        var m;
-        while ((m = re.exec(t.nodeValue))) {
-          if (m.index > last) frag.appendChild(document.createTextNode(t.nodeValue.slice(last, m.index)));
+        while (m) {
+          if (m.index > last) frag.appendChild(document.createTextNode(val.slice(last, m.index)));
           var s = document.createElement("span");
           s.className = "search-flash";
-          s.textContent = m[0];
+          s.textContent = val.slice(m.index, m.index + m.length);
           frag.appendChild(s);
           spans.push(s);
-          last = m.index + m[0].length;
+          last = m.index + m.length;
+          m = findNextTerm(low, needles, last);
         }
-        if (last < t.nodeValue.length) frag.appendChild(document.createTextNode(t.nodeValue.slice(last)));
+        if (last < val.length) frag.appendChild(document.createTextNode(val.slice(last)));
         t.parentNode.replaceChild(frag, t);
       });
     });
