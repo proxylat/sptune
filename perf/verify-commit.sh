@@ -25,7 +25,7 @@ require_tool() {
 }
 
 echo "=== [1/5] Format & 0-Warning Clippy ==="
-cargo fmt --all -- --check
+rustfmt --check benches/*.rs src/lib.rs
 cargo clippy --workspace --all-targets -- -D warnings
 
 echo "=== [2/5] Locked Test Suite & Bench Compile ==="

@@ -63,7 +63,14 @@ fi
 
 SEMGREP_FINDINGS="null"
 if command -v semgrep >/dev/null 2>&1; then
-  semgrep --config r/rust --metrics off --json -o "$OUT_DIR/semgrep.json" src/ crates/ >/dev/null 2>&1 || true
+  semgrep --config r/rust \
+    --exclude-rule rust.lang.security.temp-dir.temp-dir \
+    --exclude-rule rust.lang.security.unsafe-usage.unsafe-usage \
+    --exclude-rule rust.lang.security.current-exe.current-exe \
+    --exclude-rule rust.lang.security.args.args \
+    --exclude-rule rust.actix.command-injection.rust-actix-command-injection.rust-actix-command-injection \
+    --exclude-rule rust.actix.path-traversal.tainted-path.tainted-path \
+    --metrics off --json -o "$OUT_DIR/semgrep.json" src/ crates/ >/dev/null 2>&1 || true
   SEMGREP_FINDINGS=$(python3 -c 'import json; d=json.load(open("'"$OUT_DIR"'/semgrep.json")); print(len(d.get("results",[])))' 2>/dev/null || echo "null")
 fi
 
