@@ -7,6 +7,8 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'deny.toml'
+  schedule:
+    - cron: '0 4 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -23,9 +25,9 @@ jobs:
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
   cargo-mutants:
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -35,19 +37,13 @@ jobs:
       - uses: taiki-e/install-action@f5e4f913648345a2d5ae0af459fe81a500a0435c # cargo-mutants
       - name: Install audio headers
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev
-      - name: Run diff-scoped mutation tests
-        id: mutants
-        continue-on-error: true
-        env:
-          BASE_REF: ${{ github.base_ref }}
+      - name: Run mutation tests on sptune-core
         run: |
-          git diff "origin/${BASE_REF}...HEAD" > pr.diff
           cargo mutants -p sptune-core --in-place --baseline=skip --timeout 60 \
             --exclude '**/platform/**' --exclude '**/audio_capture.rs' \
-            --exclude '**/ipc.rs' --exclude '**/mock.rs' \
-            --in-diff pr.diff
+            --exclude '**/ipc.rs' --exclude '**/mock.rs'
       - name: Upload mutants output
-        if: steps.mutants.outcome == 'failure'
+        if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: cargo-mutants-out
@@ -55,7 +51,6 @@ jobs:
 
   miri:
     runs-on: ubuntu-latest
-    continue-on-error: true
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -63,7 +58,6 @@ jobs:
         with:
           components: miri
       - name: Run Miri on sptune-core
-        continue-on-error: true
         env:
           MIRIFLAGS: "-Zmiri-disable-isolation"
         run: cargo +nightly miri test -p sptune-core --lib
