@@ -1,0 +1,5 @@
+# TODO: Remove once sptune migrates off serde_yml 0.0.13 (which pins noyalib =0.0.5).
+[advisories]
+ignore = [
+  "RUSTSEC-2026-0333",
+]

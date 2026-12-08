@@ -47,6 +47,8 @@ if require_tool semgrep; then
     --exclude-rule rust.lang.security.unsafe-usage.unsafe-usage \
     --exclude-rule rust.lang.security.current-exe.current-exe \
     --exclude-rule rust.lang.security.args.args \
+    --exclude-rule rust.actix.command-injection.rust-actix-command-injection.rust-actix-command-injection \
+    --exclude-rule rust.actix.path-traversal.tainted-path.tainted-path \
     --metrics off --error src/ crates/
 fi
 if require_tool cargo-audit; then

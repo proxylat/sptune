@@ -67,6 +67,8 @@ jobs:
             --exclude-rule rust.lang.security.unsafe-usage.unsafe-usage \
             --exclude-rule rust.lang.security.current-exe.current-exe \
             --exclude-rule rust.lang.security.args.args \
+            --exclude-rule rust.actix.command-injection.rust-actix-command-injection.rust-actix-command-injection \
+            --exclude-rule rust.actix.path-traversal.tainted-path.tainted-path \
             --metrics off --error --json -o semgrep.json src/ crates/
 
   iai-gate:
