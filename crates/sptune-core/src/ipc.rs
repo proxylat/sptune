@@ -113,7 +113,14 @@ pub fn spawn_server(app: std::sync::Arc<tokio::sync::Mutex<crate::app::App>>) {
                     ),
                     _ => (None, None, None, 0),
                   };
-                  (ctx.is_playing, t, ar, al, d, ctx.device.volume_percent.map(|v| v as u8))
+                  (
+                    ctx.is_playing,
+                    t,
+                    ar,
+                    al,
+                    d,
+                    ctx.device.volume_percent.map(|v| v as u8),
+                  )
                 }
                 None => (false, None, None, None, 0, None),
               };
@@ -132,7 +139,10 @@ pub fn spawn_server(app: std::sync::Arc<tokio::sync::Mutex<crate::app::App>>) {
             IpcResponse::Ack
           }
           Ok(IpcRequest::Next) => {
-            app.lock().await.dispatch(crate::backend::IoEvent::NextTrack);
+            app
+              .lock()
+              .await
+              .dispatch(crate::backend::IoEvent::NextTrack);
             IpcResponse::Ack
           }
           Ok(IpcRequest::Prev) => {

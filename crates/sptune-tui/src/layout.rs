@@ -2,8 +2,8 @@ use crate::app::{
   visible_library_options, ActiveBlock, AlbumTableContext, App, ArtistBlock, SearchResultBlock,
 };
 use crate::app::{TrackSortColumn, TrackTableContext};
-use crate::ColumnId;
 use crate::user_config::{BehaviorConfig, Theme};
+use crate::ColumnId;
 use ratatui::layout::Rect;
 use ratatui::style::Style;
 use rspotify::model::artist::SimplifiedArtist;
@@ -12,29 +12,15 @@ use unicode_width::UnicodeWidthStr;
 
 pub const PLAYBAR_HEIGHT: u16 = 6;
 pub const SMALL_TERMINAL_HEIGHT: u16 = 45;
-// plain volume bar width (label "♪ 100% " + filled bar)
 pub const VOLUME_BAR_WIDTH: u16 = 24;
-// "♪ " icon preceding the volume bar
 pub const VOLUME_LABEL_LEN: u16 = 2;
-// filled block characters in the volume bar
 pub const VOLUME_BAR_LEN: u16 = 17;
-// moderate fixed width of the music progress bar (click precision ~2.57s/cell
-// on a 3:00 track; the volume box right of it reserves its own space)
 pub const PROGRESS_BAR_LEN: u16 = 70;
-// " 0:00 " / " 5:00 " time labels on each side of the progress bar
 pub const PLAYBAR_TIME_LEN: u16 = 6;
-// clickable settings rows in the '?' menu: black theme, library, playlists,
-// volume ramp bar, mouse interactions, theme preset, seek by typing,
-// resume last song, restore settings, clear cache, dev view, columns,
-// visualizer style
-pub const SETTINGS_ROW_COUNT: u16 = 44;
+pub const SETTINGS_ROW_COUNT: u16 = 43;
 
-// Prefix for list panel titles; clicking the title row refreshes the list.
 pub use crate::app::REFRESH_GLYPH;
-// Placeholder in the in-playlist search box. Plain ASCII on every platform:
-// the previous Font Awesome PUA glyph (U+F002) renders as tofu on stock
-// console fonts, and cfg!(windows) is compile-time so cross-built binaries
-// got the wrong branch anyway.
+// Placeholder in the in-playlist search box.
 pub const PLAYLIST_SEARCH_PLACEHOLDER: &str = "/";
 pub const SIDEBAR_TOGGLE_GLYPH: &str = "≡";
 pub const NUMBER_TO_TITLE_GAP: u16 = 2;
@@ -55,8 +41,6 @@ pub fn playbar_content_top_y(playbar: Rect) -> u16 {
   playbar.y + 1 + inner_h.saturating_sub(2) / 2
 }
 
-// The volume bar: 1 row, right-aligned inside the playbar, on the same row
-// as the music bar. Shared by drawer and mouse hit-test.
 pub fn playbar_volume_rect(playbar: Rect) -> Rect {
   Rect::new(
     playbar.x + playbar.width.saturating_sub(VOLUME_BAR_WIDTH + 3),
@@ -104,9 +88,6 @@ pub fn playbar_cover_rect(app: &App) -> Option<Rect> {
   ))
 }
 
-// The playbar row holding the song name, full inner width. Shares the first
-// inner row (y+1) with the centered transport buttons: the name renders left
-// of them.
 pub fn playbar_song_row(playbar: Rect) -> Rect {
   Rect::new(
     playbar.x + 1,
@@ -116,7 +97,6 @@ pub fn playbar_song_row(playbar: Rect) -> Rect {
   )
 }
 
-// The playbar row holding the centered progress bar, at the bottom inner row.
 pub fn playbar_bar_row(playbar: Rect) -> Rect {
   Rect::new(
     playbar.x + 1,
@@ -126,7 +106,6 @@ pub fn playbar_bar_row(playbar: Rect) -> Rect {
   )
 }
 
-// The playbar row holding the artist name, vertically centered below the song name.
 pub fn playbar_artist_row(playbar: Rect) -> Rect {
   Rect::new(
     playbar.x + 1,
@@ -136,13 +115,9 @@ pub fn playbar_artist_row(playbar: Rect) -> Rect {
   )
 }
 
-// The bar keeps a fixed moderate width (70 cells) regardless of track
-// length; the click-to-seek granularity is therefore a constant ~2.57s/cell
-// on a 3:00 mock track. Sub-cell eighth blocks show partial seconds.
 pub fn playbar_progress_rect(playbar: Rect) -> Option<Rect> {
   let row = playbar_bar_row(playbar);
   let times = PLAYBAR_TIME_LEN * 2;
-  // Keep the symmetric margins clear of the volume box when it is visible.
   let vol_span = if playbar.width > 70 {
     VOLUME_BAR_WIDTH
   } else {
@@ -158,8 +133,6 @@ pub fn playbar_progress_rect(playbar: Rect) -> Option<Rect> {
   Some(Rect::new(bar_x, row.y, bar_len, 1))
 }
 
-// Visible slice of the header search input that keeps the cursor in view.
-// Returns (visible_text, cursor_offset_in_visible).
 pub fn search_input_visible(input: &str, cursor: usize, viewport: usize) -> (String, usize) {
   use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
   if viewport == 0 {
@@ -181,15 +154,12 @@ pub fn search_input_visible(input: &str, cursor: usize, viewport: usize) -> (Str
     let char_end = w + cw;
     w = char_end;
     if char_start >= start && char_start < start + viewport {
-      // char starts inside window; if it would overflow window, still include
-      // as long as its start is inside (wide chars may spill 1 cell, ok)
+      // char starts inside window; if it would overflow window, still include as long as its start i...
       if visible_w + cw <= viewport + 1 {
         out.push(c);
         visible_w += cw;
       }
     } else if char_start < start && char_end > start {
-      // start cuts inside a wide char (shouldn't happen for cursor-aligned
-      // starts but guard): include the char
       out.push(c);
       visible_w += cw;
     }
@@ -198,7 +168,6 @@ pub fn search_input_visible(input: &str, cursor: usize, viewport: usize) -> (Str
   (out, cursor_in_view)
 }
 
-// Header height: tall enough for the 5-line figlet banner in every mode.
 pub const HEADER_HEIGHT: u16 = 5;
 
 /// Row layout inside `inner` (border-stripped) for song & generic tables.
@@ -276,9 +245,7 @@ pub fn playlist_viewport(app: &App) -> usize {
     .max(1)
 }
 
-// Height of the song-table viewport (rows visible between header and playbar,
-// minus the table padding the drawer subtracts). Shared by the drawer, the
-// wheel handler and the keyboard follow logic so they can never drift.
+// Height of the song-table viewport (rows visible between header and playbar, minus the table...
 pub fn song_table_viewport(app: &App) -> usize {
   let margin = if app.size.height > SMALL_TERMINAL_HEIGHT {
     1
@@ -299,8 +266,6 @@ pub fn song_table_viewport(app: &App) -> usize {
   .2
 }
 
-// Header-row column zones (exact mirror of draw_input_and_help_box's integer split):
-// title on the left, centered smaller search box, gear zone on the right.
 pub fn header_zones(_app: &App, input_box: Rect) -> Vec<Rect> {
   let w0 = (input_box.width as u32 * 35 / 100) as u16;
   let w1 = (input_box.width as u32 * 30 / 100) as u16;
@@ -311,8 +276,6 @@ pub fn header_zones(_app: &App, input_box: Rect) -> Vec<Rect> {
     Rect::new(input_box.x + w0 + w1, input_box.y, w2, input_box.height),
   ]
   .into_iter()
-  // The 3-row search box is vertically centered inside the taller banner
-  // header; keep click/cursor zones on the visual box only.
   .map(|mut r| {
     if r.height > 3 {
       let inset = (r.height - 3) / 2;
@@ -324,25 +287,16 @@ pub fn header_zones(_app: &App, input_box: Rect) -> Vec<Rect> {
   .collect()
 }
 
-// The centered search box of the header row, used to make it clickable.
 pub fn search_box_rect(app: &App, input_box: Rect) -> Rect {
   header_zones(app, input_box)[1]
 }
 
-// Click zone of a playbar text row (song name / artist name): from the row
-// start to the rendered text end, truncated to the same limit the drawer
-// uses, so clicks beyond the visible text do nothing. Shared by drawer and
-// mouse hit-test.
 pub fn playbar_text_click_range(row: Rect, limit_end: u16, text: &str) -> (u16, u16) {
   let limit = (limit_end.saturating_sub(row.x + 1)) as usize;
   let len = text.chars().count().min(limit) as u16;
   (row.x, row.x + len)
 }
 
-// The settings gear is drawn right-aligned inside the header's gear zone,
-// inset 3 cells from the right edge, vertically centered on the header row
-// (mirror of draw_input_and_help_box); the click zone is the glyph cell
-// with one cell of padding.
 pub fn gear_click_rect(app: &App, input_box: Rect) -> Rect {
   let zone = header_zones(app, input_box)[2];
   let glyph_x = zone.x + zone.width.saturating_sub(3) - 1;
@@ -601,14 +555,12 @@ pub fn display_track_progress(progress: u128, track_duration: u32) -> String {
   format!("{}/{} (-{})", progress_display, duration, remaining,)
 }
 
-// `percentage` param needs to be between 0 and 1
 pub fn get_percentage_width(width: u16, percentage: f32) -> u16 {
   let padding = 3;
   let width = width - padding;
   (f32::from(width) * percentage) as u16
 }
 
-// Make better use of space on small terminals
 pub fn get_main_layout_margin(app: &App) -> u16 {
   if app.size.height > SMALL_TERMINAL_HEIGHT {
     1
@@ -617,10 +569,6 @@ pub fn get_main_layout_margin(app: &App) -> u16 {
   }
 }
 
-// Thumb geometry for the website-style scrollbar, shared by rendering and
-// mouse drag so the draggable thumb is exactly the drawn thumb.
-// `offset` is the number of scrolled items (0..=count-viewport).
-// Returns (thumb_top, thumb_len) within a track of `track_h` rows.
 pub fn scrollbar_geometry(
   track_h: usize,
   count: usize,
@@ -628,8 +576,6 @@ pub fn scrollbar_geometry(
   offset: usize,
 ) -> (usize, usize) {
   if track_h < 1 {
-    // A track of zero rows (rect height <= 2 in a tiny terminal) can't hold
-    // a thumb; the caller skips drawing when both are zero.
     return (0, 0);
   }
   let thumb_len = (track_h * viewport / count.max(1)).clamp(1, track_h);
@@ -639,8 +585,6 @@ pub fn scrollbar_geometry(
   (thumb_top, thumb_len)
 }
 
-// Sidebar content split: auto-sizes the sidebar to fit its content, with the
-// content area taking the remaining space.
 pub fn sidebar_content_split(app: &App, chunk: Rect) -> (Rect, Rect) {
   let w = sidebar_width(app, chunk).min(chunk.width);
   (
@@ -669,21 +613,16 @@ pub fn sidebar_width(app: &App, chunk: Rect) -> u16 {
   } else {
     crate::app::sidebar_max_content_len(app).max(1)
   };
-  // +2 for the two block borders. A minimized sidebar has no scrollbar
-  // column, so it needs no extra cell; the expanded one reserves one for it.
   let extra = if app.sidebar_minimized { 0 } else { 1 };
   (content_len as u16 + 2 + extra).min(chunk.width / 2)
 }
 
 pub fn sidebar_handle_rect(app: &App, chunk: Rect) -> Rect {
   let w = sidebar_width(app, chunk);
-  // 1-col handle at the sidebar's right edge, inside the sidebar column
   Rect::new(chunk.x + w.saturating_sub(1), chunk.y, 1, chunk.height)
 }
 
-// Sidebar split: the Library box grows to fit its (small) entry list so it
-// never needs a scrollbar; playlists take the rest. The cap keeps playlists
-// visible when the library itself overflows.
+// Sidebar split: the Library box grows to fit its (small) entry list so it never needs a scrol...
 pub fn library_playlists_split(app: &App, chunk: Rect) -> (Rect, Rect) {
   let override_h = app
     .user_config
@@ -716,10 +655,6 @@ pub fn library_handle_rect(app: &App, chunk: Rect) -> Rect {
   )
 }
 
-// Combined sidebar: one outer block with a horizontal separator inside.
-// Returns (library_section, separator, playlist_section) all inside the
-// outer border (inset by 1). Library height follows the same cap/override
-// as library_playlists_split but on the inner height.
 pub fn sidebar_combined_split(app: &App, chunk: Rect) -> (Rect, Rect, Rect) {
   let inner = Rect::new(
     chunk.x + 1,
@@ -730,7 +665,6 @@ pub fn sidebar_combined_split(app: &App, chunk: Rect) -> (Rect, Rect, Rect) {
   if inner.height == 0 || inner.width == 0 {
     return (inner, Rect::default(), Rect::default());
   }
-  // Reserve 1 row for the separator.
   let for_lib = Rect::new(
     inner.x,
     inner.y,
@@ -845,7 +779,6 @@ pub fn list_scroll(app: &App, block: ActiveBlock, rect: Rect) -> Option<ListScro
       }
     }
     ActiveBlock::TrackTable => ListScroll {
-      // The load-more row is part of the drawn table, so it scrolls too.
       view_mode: true,
       ..scroll_parts(
         app.track_table.tracks.len() + usize::from(app.track_table_has_more()),
@@ -949,12 +882,7 @@ pub enum PlaybarButton {
   Repeat,
 }
 
-// The playbar transport row: shuffle, previous, play/pause, next, repeat,
-// centered on the first inner row, just above the music bar. The song name
-// shares this row, drawn left of the buttons (truncated so it never
-// overlaps).
-// Resume Last Listening: the single centered button shown in the playbar
-// when nothing is playing. Shared by the drawer and the mouse hit-test.
+// The playbar transport row: shuffle, previous, play/pause, next, repeat, centered on the firs...
 pub fn playbar_resume_label() -> &'static str {
   "\u{25b6} Resume"
 }
@@ -970,9 +898,6 @@ pub fn playbar_resume_rect(playbar: Rect) -> Rect {
   )
 }
 
-// The manual suspend/resume button, drawn in the playbar title row just
-// right of the [ ] window toggle (separated by ──). Shared by the drawer and
-// the mouse hit-test so the hit zone follows the drawn label exactly.
 pub fn playbar_processes_label(suspended: bool) -> &'static str {
   if suspended {
     "Resume Processes"
@@ -981,7 +906,6 @@ pub fn playbar_processes_label(suspended: bool) -> &'static str {
   }
 }
 
-// X range [start, end) of the processes button on the title row.
 pub fn playbar_processes_range(playbar: Rect, device_name: &str, suspended: bool) -> (u16, u16) {
   let title = build_playbar_title(
     "",
@@ -1004,10 +928,6 @@ pub fn playbar_controls_row(playbar: Rect) -> Rect {
   )
 }
 
-// x where the transport buttons text starts — the button group
-// dead-centered on the progress bar midpoint, so the 5 symmetric transport
-// buttons always sit dead-center above the music bar regardless of Smart
-// Shuffle or repeat mode. Shared by drawer and mouse hit-test.
 pub fn playbar_controls_x(playbar: Rect, controls: &[(PlaybarButton, String)]) -> u16 {
   let row = playbar_controls_row(playbar);
   let group: u16 = controls.iter().map(|(_, t)| t.width() as u16 + 1).sum();
@@ -1017,10 +937,7 @@ pub fn playbar_controls_x(playbar: Rect, controls: &[(PlaybarButton, String)]) -
   center.saturating_sub(group / 2).max(row.x)
 }
 
-// The five transport buttons with their glyphs, left to right: shuffle,
-// prev, play/pause, next, repeat. Every button is 2 cols (" <glyph>") + 1
-// trailing space = 15 cols total, keeping PlayPause dead-center. The
-// repeat mode word renders in the right margin so the group never shifts.
+// The five transport buttons with their glyphs, left to right: shuffle, prev, play/pause, next...
 pub fn build_playbar_controls(is_playing: bool) -> Vec<(PlaybarButton, String)> {
   vec![
     (PlaybarButton::Shuffle, " ⇄".into()),
@@ -1038,8 +955,7 @@ pub fn build_playbar_controls(is_playing: bool) -> Vec<(PlaybarButton, String)> 
   ]
 }
 
-// The repeat-mode word, rendered after the button group (in the margin) so
-// the group itself never changes width when the mode changes.
+// The repeat-mode word, rendered after the button group (in the margin) so the group itself ne...
 pub fn repeat_label(repeat: RepeatState) -> Option<String> {
   match repeat {
     RepeatState::Off => None,
@@ -1049,26 +965,18 @@ pub fn repeat_label(repeat: RepeatState) -> Option<String> {
 }
 
 // Builds the playbar title string.
-// Playbar title: the trailing cells of the title text are the fullscreen
-// toggle (see handle_playbar_click). ASCII so every terminal renders it.
-// The device name is truncated to `max_width` so the trailing [ ] is never
-// cut off by block-title truncation (drawn and hit-tested from this same
-// string, so both always agree).
 pub fn build_playbar_title(_play_title: &str, device_name: &str, max_width: usize) -> String {
   let fixed = UnicodeWidthStr::width("Device-()──[ ]");
   let device = super::widgets::ellipsize(device_name, max_width.saturating_sub(fixed));
   format!("{:-7}({})──[ ]", "Device", device)
 }
 
-// Title-row budget for build_playbar_title: block borders, the ── separator
-// and the trailing processes label all eat into the available width.
 pub fn playbar_title_max_width(playbar_width: u16, suspended: bool) -> usize {
   (playbar_width.saturating_sub(2) as usize)
     .saturating_sub(2)
     .saturating_sub(UnicodeWidthStr::width(playbar_processes_label(suspended)))
 }
 
-// Which track-table contexts have a Date Added column (they carry added_at).
 pub fn track_table_with_date(context: Option<&TrackTableContext>) -> bool {
   matches!(
     context,
@@ -1078,8 +986,6 @@ pub fn track_table_with_date(context: Option<&TrackTableContext>) -> bool {
   )
 }
 
-// Columns of the song table: (ColumnId, x offset from content start, width).
-// Hidden columns (gear menu) are skipped; the remaining widths are unchanged.
 /// Visibility flags for song-table columns. Bundles seven `bool` params
 /// so `song_table_columns` stays under clippy's argument limit.
 pub struct SongColumnFlags {
@@ -1113,10 +1019,6 @@ impl SongColumnFlags {
 }
 
 pub fn song_table_columns(width: u16, flags: SongColumnFlags) -> Vec<(ColumnId, u16, u16)> {
-  // Artist keeps its 30% share; DateAdded and Length are pinned to the
-  // right. Title and Album split whatever is left over, with ~40% of the
-  // flex going to Album so hiding a column widens the song names instead of
-  // leaving a gap.
   let artist = if flags.show_artist {
     get_percentage_width(width, 0.3)
   } else {
@@ -1137,9 +1039,6 @@ pub fn song_table_columns(width: u16, flags: SongColumnFlags) -> Vec<(ColumnId, 
   } else {
     0
   };
-  // Number column stays 4 wide (anchored). Title is GAP narrower than the
-  // flex share so draw_table can pad its cell with leading spaces, pushing the
-  // song names right without moving the track numbers.
   let flex = width
     .saturating_sub(4 + right + artist + date + length)
     .max(1);
@@ -1225,8 +1124,6 @@ mod tests {
 
   #[test]
   fn scrollbar_geometry_degenerate_rect() {
-    // A scrollbar track with zero rows (rect height <= 2 in a tiny
-    // terminal) must not panic on the thumb clamp.
     assert_eq!(scrollbar_geometry(0, 5, 3, 0), (0, 0));
     assert_eq!(scrollbar_geometry(0, 0, 0, 0), (0, 0));
   }
@@ -1235,11 +1132,9 @@ mod tests {
   fn sidebar_split_shrinks_in_minimized_mode() {
     let mut app = App::default();
     let chunk = Rect::new(0, 0, 200, 50);
-    // Expanded: sidebar fits the longest label (15) + 2 borders + scrollbar.
     let (left, right) = sidebar_content_split(&app, chunk);
     assert_eq!(left.width, 18);
     assert_eq!(right.width, 182);
-    // Minimized: only the playlist digit + 2 borders, no scrollbar column.
     app.sidebar_minimized = true;
     let (left, right) = sidebar_content_split(&app, chunk);
     assert_eq!(left.width, 3);
@@ -1248,8 +1143,6 @@ mod tests {
 
   #[test]
   fn song_table_columns_number_column_is_four_wide() {
-    // The leftmost column is the 4-wide number slot; the right-most None
-    // column (✓ / ✕) appears only when remove or in-playlist is requested.
     let no_right = song_table_columns(
       120,
       SongColumnFlags::for_view(&behavior(), false, false, false),
@@ -1342,13 +1235,9 @@ mod tests {
 
   #[test]
   fn gear_click_rect_hits_the_drawn_glyph() {
-    // Header is 5 rows (banner): the gear is drawn vertically centered on
-    // the FULL input_box row (h-1)/2 = 2 — not the inset zone row (1).
-    // 35% of 200 = 70 → gear zone x 130..200, glyph at 196.
     let app = App::default();
     let rect = gear_click_rect(&app, Rect::new(0, 0, 200, 5));
     assert_eq!((rect.x, rect.y, rect.width), (195, 2, 3));
-    // A shifted header keeps the same relative geometry.
     let rect = gear_click_rect(&app, Rect::new(4, 0, 200, 3));
     assert_eq!((rect.x, rect.y), (199, 1));
   }
@@ -1365,10 +1254,6 @@ mod tests {
 
   #[test]
   fn cover_row_y_stacks_short_filtered_list_from_top_without_middle_gap() {
-    // 30-row body has viewport capacity 7 (`table_row_metrics(32, true).2 == 7`).
-    // With only 2 visible search matches, rows 0 and 1 must use the viewport
-    // step, not stretch to opposite ends of the 30-row body, and clicks below
-    // row 1 must return None.
     let (_, _, viewport) = table_row_metrics(32, true);
     assert_eq!(viewport, 7);
     let y0 = cover_row_y(10, 30, viewport, 0);

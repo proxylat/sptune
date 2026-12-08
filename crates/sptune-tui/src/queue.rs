@@ -73,67 +73,75 @@ pub(super) fn draw_queue_table(f: &mut Frame, app: &App, layout_chunk: Rect) {
       }
     }
   }
-  items.extend(app.queue_items.iter().enumerate().map(|(idx, item)| match item {
-    PlayableItem::Track(t) => {
-      let track_id = t.id.as_ref().map(|id| id.to_string());
-      let title = if t.explicit {
-        format!("🅴 {}", t.name)
-      } else {
-        t.name.clone()
-      };
-      let artist_str = create_artist_string(&t.artists);
-      let mut cells = song_row_cells(
-        &title,
-        &artist_str,
-        &t.album.name,
-        "",
-        t.duration.num_milliseconds() as u128,
-        false,
-        b,
-      );
-      cells[0] = track_index_cell(app, &track_id, idx + 1);
-      if covers {
-        sub_titles.push(artist_str);
-        cover_slots.push(CoverSlot::Track(crate::cover_art::pick_thumb_url(
-          &t.album.images,
-        )));
-      }
-      TableItem {
-        id: track_id.unwrap_or_default(),
-        format: cells,
-      }
-    }
-    PlayableItem::Episode(e) => {
-      let mut cells = song_row_cells(
-        &e.name,
-        &e.show.name,
-        "",
-        "",
-        e.duration.num_milliseconds() as u128,
-        false,
-        b,
-      );
-      cells[0] = format!("{:>2}  ", idx + 1);
-      if covers {
-        sub_titles.push(e.show.name.clone());
-        cover_slots.push(CoverSlot::Track(crate::cover_art::pick_thumb_url(&e.images)));
-      }
-      TableItem {
-        id: e.id.to_string(),
-        format: cells,
-      }
-    }
-    PlayableItem::Unknown(_) => {
-      if covers {
-        sub_titles.push(String::new());
-        cover_slots.push(CoverSlot::Track(None));
-      }
-      TableItem {
-        id: String::new(),
-        format: vec![format!("{:>2}  ", idx + 1), "Unknown".to_string()],
-      }
-    }
-  }));
+  items.extend(
+    app
+      .queue_items
+      .iter()
+      .enumerate()
+      .map(|(idx, item)| match item {
+        PlayableItem::Track(t) => {
+          let track_id = t.id.as_ref().map(|id| id.to_string());
+          let title = if t.explicit {
+            format!("🅴 {}", t.name)
+          } else {
+            t.name.clone()
+          };
+          let artist_str = create_artist_string(&t.artists);
+          let mut cells = song_row_cells(
+            &title,
+            &artist_str,
+            &t.album.name,
+            "",
+            t.duration.num_milliseconds() as u128,
+            false,
+            b,
+          );
+          cells[0] = track_index_cell(app, &track_id, idx + 1);
+          if covers {
+            sub_titles.push(artist_str);
+            cover_slots.push(CoverSlot::Track(crate::cover_art::pick_thumb_url(
+              &t.album.images,
+            )));
+          }
+          TableItem {
+            id: track_id.unwrap_or_default(),
+            format: cells,
+          }
+        }
+        PlayableItem::Episode(e) => {
+          let mut cells = song_row_cells(
+            &e.name,
+            &e.show.name,
+            "",
+            "",
+            e.duration.num_milliseconds() as u128,
+            false,
+            b,
+          );
+          cells[0] = format!("{:>2}  ", idx + 1);
+          if covers {
+            sub_titles.push(e.show.name.clone());
+            cover_slots.push(CoverSlot::Track(crate::cover_art::pick_thumb_url(
+              &e.images,
+            )));
+          }
+          TableItem {
+            id: e.id.to_string(),
+            format: cells,
+          }
+        }
+        PlayableItem::Unknown(_) => {
+          if covers {
+            sub_titles.push(String::new());
+            cover_slots.push(CoverSlot::Track(None));
+          }
+          TableItem {
+            id: String::new(),
+            format: vec![format!("{:>2}  ", idx + 1), "Unknown".to_string()],
+          }
+        }
+      }),
+  );
 
   let queue_title = app
     .playlist_view

@@ -2458,7 +2458,7 @@ dependencies = [
 
 [[package]]
 name = "sptune"
-version = "3.0.0"
+version = "3.1.1"
 dependencies = [
  "anyhow",
  "chrono",
@@ -2484,7 +2484,7 @@ dependencies = [
 
 [[package]]
 name = "sptune-core"
-version = "3.0.0"
+version = "3.1.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2513,7 +2513,7 @@ dependencies = [
 
 [[package]]
 name = "sptune-handlers"
-version = "3.0.0"
+version = "3.1.1"
 dependencies = [
  "anyhow",
  "arboard",
@@ -2529,7 +2529,7 @@ dependencies = [
 
 [[package]]
 name = "sptune-tui"
-version = "3.0.0"
+version = "3.1.1"
 dependencies = [
  "chrono",
  "crossterm",

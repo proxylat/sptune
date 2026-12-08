@@ -1,4 +1,4 @@
-//! Idle-tick cost: the hot path of the 20%-idle hunt.
+//! Idle-tick latency benchmark (App::update_on_tick hot path).
 //!
 //! Locks `update_on_tick` to nanoseconds in the paused states. If it ever
 //! grows past ~1µs/iter, the 5s idle heartbeat itself becomes the CPU floor.

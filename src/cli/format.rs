@@ -152,9 +152,7 @@ pub enum Format {
   Uri(String),
   Device(String),
   Volume(u32),
-  // Current position, duration
   Position((u32, u32)),
-  // This is a bit long, should it be splitted up?
   Flags((RepeatState, bool, bool)),
   Playing(bool),
 }
@@ -167,7 +165,6 @@ pub fn join_artists(a: Vec<SimplifiedArtist>) -> String {
 }
 
 impl Format {
-  // Extract important information from types
   pub fn from_type(t: FormatType) -> Vec<Self> {
     match t {
       FormatType::Album(a) => {
@@ -198,7 +195,6 @@ impl Format {
     }
   }
 
-  // Is there a better way?
   pub fn inner(&self, conf: UserConfig) -> String {
     match self {
       Self::Album(s) => s.clone(),

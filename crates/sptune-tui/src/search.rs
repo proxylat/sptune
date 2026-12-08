@@ -172,7 +172,9 @@ pub fn draw_search_results(f: &mut Frame, app: &App, layout_chunk: Rect) {
         if let Some(tracks) = &app.search_results.tracks {
           let slots: Vec<super::tables::CoverSlot> = (offset..offset.saturating_add(visible_rows))
             .map(|i| match tracks.items.get(i) {
-              Some(t) => super::tables::CoverSlot::Track(crate::cover_art::pick_thumb_url(&t.album.images)),
+              Some(t) => {
+                super::tables::CoverSlot::Track(crate::cover_art::pick_thumb_url(&t.album.images))
+              }
               None => super::tables::CoverSlot::Skip,
             })
             .collect();

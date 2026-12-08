@@ -154,7 +154,7 @@
     configuration: "Configuration (YAML)",
     soloist: "Soloist (Headless Linux)",
     desktop: "Desktop Optimization",
-    diagnostics: "Architecture & Profiling"
+    diagnostics: "Profiling & Security"
   };
 
   function showPage(name, activeId) {

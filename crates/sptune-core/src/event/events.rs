@@ -110,7 +110,6 @@ pub enum InputEvent {
 /// type is handled in its own thread and returned to a common `Receiver`
 pub struct Events {
   rx: mpsc::Receiver<Event<InputEvent>>,
-  // Need to be kept around to prevent disposing the sender side.
   tx: mpsc::Sender<Event<InputEvent>>,
   wake_pending: std::sync::Arc<std::sync::atomic::AtomicBool>,
   fast_tick: std::sync::Arc<std::sync::atomic::AtomicBool>,
@@ -149,8 +148,7 @@ impl Events {
     let event_tx = tx.clone();
     thread::spawn(move || {
       let mut batch: Vec<Event<InputEvent>> = Vec::new();
-      // Persists across poll drains: a duplicate pair split over two drains
-      // must still be recognized (see DupPressFilter).
+      // Persists across poll drains: a duplicate pair split over two drains must still be recognized...
       #[cfg(windows)]
       let mut dup_filter = DupPressFilter::default();
       loop {
@@ -162,8 +160,6 @@ impl Events {
         } else {
           config.tick_rate
         };
-        // poll for tick rate duration, if no event, sent tick event.
-        // poll/read failures mean terminal is closing; exit thread instead of panicking.
         let has_event = match event::poll(timeout) {
           Ok(v) => v,
           Err(_) => {
@@ -174,14 +170,10 @@ impl Events {
           }
         };
         if has_event {
-          // Drain everything waiting in one batch. Every event triggers a full
-          // redraw, so a busy pointer (drag/move flood) would otherwise queue
-          // hundreds of frames and lag the screen by seconds.
           batch.clear();
           while let Ok(ev) = event::read() {
             let ev = match ev {
               event::Event::Key(key) => {
-                // crossterm 0.29 emits Press+Release; only handle Press/Repeat to avoid doubled chars ("ride" -> "rriiddee")
                 if matches!(key.kind, event::KeyEventKind::Release) {
                   #[cfg(windows)]
                   dup_filter.reset();
@@ -268,9 +260,6 @@ impl Events {
   }
 }
 
-// Collapse a run of consecutive mouse drag/move events into the latest one:
-// only the newest pointer position matters, and each queued event costs one
-// full screen redraw. Keys, wheel notches and click/release events stay 1:1.
 fn push_coalesced(batch: &mut Vec<Event<InputEvent>>, ev: Event<InputEvent>) {
   if let Event::Input(InputEvent::Mouse(mouse)) = &ev {
     let is_motion = matches!(
@@ -315,7 +304,6 @@ mod tests {
     push_coalesced(&mut batch, mouse(MouseEventKind::Drag(MouseButton::Left)));
     push_coalesced(&mut batch, mouse(MouseEventKind::Drag(MouseButton::Left)));
     assert_eq!(batch.len(), 1);
-    // The surviving event is the newest one.
     if let Event::Input(InputEvent::Mouse(m)) = &batch[0] {
       assert_eq!(m.column, 1);
     } else {
@@ -339,7 +327,6 @@ mod tests {
 
   #[test]
   fn dup_filter_drops_back_to_back_pair() {
-    // The ConPTY synthesized duplicate: same Press microseconds apart.
     let mut f = DupPressFilter::default();
     let t = Instant::now();
     let (c, m, k) = press(KeyCode::Char('r'));
@@ -349,7 +336,6 @@ mod tests {
 
   #[test]
   fn dup_filter_drops_triple_press_to_one() {
-    // Window is measured from the first Press, so a triple still yields one.
     let mut f = DupPressFilter::default();
     let t = Instant::now();
     let (c, m, k) = press(KeyCode::Char('r'));
@@ -360,7 +346,6 @@ mod tests {
 
   #[test]
   fn dup_filter_keeps_fast_retype() {
-    // Same key 100ms later is a human retype, not a duplicate.
     let mut f = DupPressFilter::default();
     let t = Instant::now();
     let (c, m, k) = press(KeyCode::Char('r'));
@@ -376,7 +361,6 @@ mod tests {
     let (i, _, _) = press(KeyCode::Char('i'));
     assert!(!f.should_drop(r, m, k, t));
     assert!(!f.should_drop(i, m, k, t));
-    // ...and the original key right after is a real alternating press.
     assert!(!f.should_drop(r, m, k, t));
   }
 
@@ -393,7 +377,6 @@ mod tests {
 
   #[test]
   fn dup_filter_repeat_passes_through() {
-    // Held-key auto-repeat must never be eaten: Repeat resets, never arms.
     let mut f = DupPressFilter::default();
     let t = Instant::now();
     let (c, m, _) = press(KeyCode::Char('r'));

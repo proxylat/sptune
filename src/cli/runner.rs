@@ -12,10 +12,7 @@ pub struct CliApp<'a> {
   pub config: UserConfig,
 }
 
-// Non-concurrent functions
-// I feel that async in a cli is not working
-// I just .await all processes and directly interact
-// by calling network.handle_network_event
+// Sequential CLI actions: each command awaits `network.handle_network_event`.
 impl<'a> CliApp<'a> {
   pub fn new(net: Network<'a>, config: UserConfig) -> Self {
     Self { net, config }

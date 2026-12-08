@@ -1,0 +1,26 @@
+{
+  "version": "3.1.1",
+  "description": "A terminal user interface for Spotify",
+  "homepage": "https://proxylat.github.io/sptune/",
+  "license": "MIT",
+  "architecture": {
+    "64bit": {
+      "url": "https://github.com/proxylat/sptune/releases/download/v3.1.1/sptune-v3.1.1-x86_64-pc-windows-msvc.zip",
+      "hash": "REPLACE_WITH_SHA256_FROM_SHA256SUMS"
+    }
+  },
+  "bin": "sptune.exe",
+  "checkver": {
+    "github": "https://github.com/proxylat/sptune"
+  },
+  "autoupdate": {
+    "architecture": {
+      "64bit": {
+        "url": "https://github.com/proxylat/sptune/releases/download/v$version/sptune-v$version-x86_64-pc-windows-msvc.zip"
+      }
+    },
+    "hash": {
+      "url": "$baseurl/SHA256SUMS.txt"
+    }
+  }
+}

@@ -1,7 +1,6 @@
-use crate::app::{App, EpisodeTableContext};
-use super::{common_key_events,
-};
+use super::common_key_events;
 use crate::app::ActiveBlock;
+use crate::app::{App, EpisodeTableContext};
 use crate::backend::IoEvent;
 use crate::event::Key;
 use rspotify::model::Id;
@@ -121,18 +120,17 @@ fn jump_to_start(app: &mut App) {
 }
 
 fn toggle_sort_by_date(app: &mut App) {
-  //TODO: reverse whole list and not just currently visible episodes
-  let selected_id = match app.library.show_episodes.get_results(None) {
-    Some(episodes) => episodes
-      .items
-      .get(app.episode_list_index)
-      .map(|e| e.id.clone()),
-    None => None,
-  };
+  let selected_id = app
+    .library
+    .show_episodes
+    .get_results(None)
+    .and_then(|episodes| episodes.items.get(app.episode_list_index))
+    .map(|e| e.id.clone());
 
-  if let Some(episodes) = app.library.show_episodes.get_mut_results(None) {
-    episodes.items.reverse();
+  for page in &mut app.library.show_episodes.pages {
+    page.items.reverse();
   }
+  app.library.show_episodes.reverse_pages();
 
   if let Some(id) = selected_id {
     if let Some(episodes) = app.library.show_episodes.get_results(None) {

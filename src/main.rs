@@ -65,12 +65,7 @@ const SCOPES: [&str; 13] = [
 
 /// get token automatically with local webserver (PKCE, no client secret)
 pub async fn get_token_auto(spotify: &mut AuthCodePkceSpotify, port: u16) -> Option<Token> {
-  // A cached token without a refresh token is a poisoned leftover (older
-  // builds saved refresh responses that omitted it): the session could
-  // never refresh, so every launch ended in Ok(None) + the restart
-  // message. Ignore it and re-authenticate through the browser once; the
-  // fresh grant rewrites the file with a refresh token. Healthy grants
-  // always carry one, so this only ever fires on poisoned files.
+  // A cached token without a refresh token is a poisoned leftover (older builds saved refresh re...
   let usable = |token: Token| {
     token
       .refresh_token
@@ -84,8 +79,6 @@ pub async fn get_token_auto(spotify: &mut AuthCodePkceSpotify, port: u16) -> Opt
     }
   }
 
-  // expired cached token is still usable — refresh_authentication
-  // refetches via the stored refresh_token on the next event-loop tick.
   if let Ok(token) = Token::from_cache(spotify.get_config().cache_path.clone()) {
     if let Some(token) = usable(token) {
       return Some(token);
@@ -131,7 +124,6 @@ fn open_url(url: &str) {
   let _ = std::process::Command::new("open").arg(url).spawn();
   #[cfg(target_os = "windows")]
   {
-    // avoid cmd.exe '&' splitting — explorer/rundll32 take the URL as a single arg
     if std::process::Command::new("rundll32")
       .args(["url.dll,FileProtocolHandler", url])
       .spawn()
@@ -392,8 +384,7 @@ of the app. Beware that this comes at a CPU cost!",
   client_config.load_config()?;
   let config_paths = client_config.get_or_build_paths()?;
 
-  // Soloist setup: explicit flag on any OS, or first run on Linux (fresh
-  // config.yml). Runs before auth so startup launches Soloist directly.
+  // Soloist setup: explicit flag on any OS, or first run on Linux (fresh config.yml).
   if matches.get_flag("setup-soloist") || (!had_config_file && cfg!(target_os = "linux")) {
     crate::soloist_setup::run_setup(&mut client_config, &mut user_config).await?;
   }
@@ -409,10 +400,7 @@ of the app. Beware that this comes at a CPU cost!",
   let config = rspotify::Config {
     cache_path: config_paths.token_cache_path,
     token_cached: true,
-    // rspotify's auto_reauth calls PKCE refetch_token, which drops
-    // refresh_token (0.16.1) and poisons the in-memory token to Ok(None) on
-    // the next refresh. sptune owns refresh via refresh_authentication
-    // (carry-over + write-back) instead.
+    // rspotify's auto_reauth calls PKCE refetch_token, which drops refresh_token (0.16.1) and pois...
     token_refreshing: false,
     ..Default::default()
   };
@@ -429,102 +417,15 @@ of the app. Beware that this comes at a CPU cost!",
 
   let (sync_io_tx, sync_io_rx) = std::sync::mpsc::channel::<IoEvent>();
 
-  // Restore gear-menu settings (mouse interactions, theme preset, sidebar
-  // visibility, black background, volume ramp) before the app and terminal are
-  // built so both pick up the last session's choices.
   let mut restored_theme_index = None;
-  let mut restored_show_library = None;
-  let mut restored_show_playlists = None;
-  let mut restored_sidebar_minimized = None;
-  let mut restored_sidebar_width = None;
-  let mut restored_library_height = None;
-  let mut restored_dev_view = None;
   let mut saved_state = if is_mock { None } else { SavedState::load() };
   if let Some(saved) = saved_state.as_ref() {
-    if let Some(enabled) = saved.mouse_enabled {
-      user_config.behavior.enable_mouse = enabled;
-      user_config.terminal.enable_mouse = enabled;
-    }
-    if let Some(name) = saved.theme_preset.as_deref() {
-      if let Some(index) = theme_presets().iter().position(|(n, _)| *n == name) {
-        user_config.theme = theme_presets()[index].1;
-        restored_theme_index = Some(index);
-      }
-    }
-    // Only the "black" override is stored explicitly; when the setting is off
-    // the theme's own background (preset or config) is the intended value, so
-    // nothing is forced here (Color::Reset would white-out light terminals).
-    if saved.black_background == Some(true) {
-      user_config.theme.background = Color::Rgb(0, 0, 0);
-    }
-    user_config.apply_truecolor_downgrade();
-    if let Some(seek_by_typing) = saved.seek_by_typing {
-      user_config.behavior.seek_by_typing = seek_by_typing;
-    }
-    if let Some(show_album) = saved.show_album_column {
-      user_config.behavior.show_album_column = show_album;
-    }
-    if let Some(show_artist) = saved.show_artist_column {
-      user_config.behavior.show_artist_column = show_artist;
-    }
-    if let Some(show_length) = saved.show_length_column {
-      user_config.behavior.show_length_column = show_length;
-    }
-    if let Some(show_date) = saved.show_date_added_column {
-      user_config.behavior.show_date_added_column = show_date;
-    }
-    if let Some(enable) = saved.enable_add_to_playlist {
-      user_config.behavior.enable_add_to_playlist = enable;
-    }
-    if let Some(enable) = saved.enable_remove_from_playlist {
-      user_config.behavior.enable_remove_from_playlist = enable;
-    }
-    if let Some(max_len) = saved.max_display_length {
-      user_config.behavior.max_display_length = max_len;
-    }
-    if let Some(poll_secs) = saved.playback_poll_secs {
-      user_config.behavior.playback_poll_secs = poll_secs.clamp(1, 30);
-    }
-    if let Some(dev_view) = saved.dev_view {
-      restored_dev_view = Some(dev_view);
-    }
-    if let Some(enable_animations) = saved.enable_animations {
-      user_config.behavior.enable_animations = enable_animations;
-    }
-    restored_show_library = saved.show_library;
-    restored_show_playlists = saved.show_playlists;
-    restored_sidebar_minimized = saved.sidebar_minimized;
-    restored_sidebar_width = saved.sidebar_width;
-    restored_library_height = saved.library_height;
-    if let Some(v) = saved.spotify_auto_launch {
-      user_config.spotify.auto_launch = v;
-    }
-    if let Some(v) = saved.spotify_use_flags {
-      user_config.spotify.use_chromium_flags = v;
-    }
-    if let Some(v) = saved.spotify_suspend {
-      user_config.spotify.suspend_children = v;
-    }
-    if let Some(v) = saved.spotify_trim_ws {
-      user_config.spotify.trim_working_set = v;
-    }
-    if let Some(v) = saved.spotify_mem_limit {
-      user_config.spotify.memory_limit_mb = v;
-    }
-    if let Some(v) = saved.soloist_enabled {
-      user_config.soloist.enabled = v;
-    }
-    if let Some(v) = saved.soloist_keep_running {
-      user_config.soloist.keep_running = v;
-    }
-    if let Some(v) = saved.volume_increment {
-      user_config.behavior.volume_increment = v.clamp(1, 25);
-    }
-    if let Some(v) = saved.experimental_playlist_covers {
-      user_config.behavior.experimental_playlist_covers = v;
-    }
     if let Some(b) = saved.behavior.clone() {
       user_config.behavior = b;
+      user_config.behavior.playback_poll_secs =
+        user_config.behavior.playback_poll_secs.clamp(1, 30);
+      user_config.behavior.volume_increment = user_config.behavior.volume_increment.clamp(1, 25);
+      user_config.terminal.enable_mouse = user_config.behavior.enable_mouse;
     }
     if let Some(s) = saved.spotify.clone() {
       user_config.spotify = s;
@@ -532,9 +433,20 @@ of the app. Beware that this comes at a CPU cost!",
     if let Some(s) = saved.soloist.clone() {
       user_config.soloist = s;
     }
+    if let Some(ui) = saved.ui.as_ref() {
+      if let Some(name) = ui.theme_preset.as_deref() {
+        if let Some(index) = theme_presets().iter().position(|(n, _)| *n == name) {
+          user_config.theme = theme_presets()[index].1;
+          restored_theme_index = Some(index);
+        }
+      }
+      if ui.black_background {
+        user_config.theme.background = Color::Rgb(0, 0, 0);
+      }
+      user_config.apply_truecolor_downgrade();
+    }
   }
 
-  // Initialise app state
   let app = Arc::new(Mutex::new(App::new(
     sync_io_tx.clone(),
     user_config.clone(),
@@ -543,36 +455,9 @@ of the app. Beware that this comes at a CPU cost!",
   let mut app_guard = app.lock().await;
   app_guard.startup_at = startup_at;
   app_guard.theme_preset_index = restored_theme_index;
-  if let Some(show) = restored_show_library {
-    app_guard.show_library = show;
-  }
-  if let Some(show) = restored_show_playlists {
-    app_guard.show_playlists = show;
-  }
-  if let Some(minimized) = restored_sidebar_minimized {
-    app_guard.sidebar_minimized = minimized;
-  }
-  if let Some(w) = restored_sidebar_width {
-    app_guard.sidebar_width_override = Some(w);
-  }
-  if let Some(h) = restored_library_height {
-    app_guard.library_height_override = Some(h);
-  }
-  if let Some(dev) = restored_dev_view {
-    app_guard.dev_view = dev;
-  }
   if let Some(saved) = saved_state.as_mut() {
-    app_guard.music_left_pct = saved.music_left_pct;
-    app_guard.music_lyrics_pct = saved.music_lyrics_pct;
-    app_guard.music_cover_height = saved.music_cover_height;
-    if let Some(mode) = saved.visualizer_mode.as_deref() {
-      app_guard.visualizer.mode = crate::visualizer::VizMode::parse(mode);
-    }
-    if let Some(show) = saved.show_process_suspend {
-      app_guard.show_process_suspend = show;
-    }
-    if let Some(notif) = saved.desktop_notifications {
-      app_guard.desktop_notifications = notif;
+    if let Some(ui) = saved.ui.as_ref() {
+      ui.apply_to_app(&mut app_guard);
     }
     if let Some(sorts) = saved.playlist_sorts.take() {
       for (key, (name, desc)) in sorts {
@@ -584,37 +469,65 @@ of the app. Beware that this comes at a CPU cost!",
     if let Some(custom) = saved.made_for_you_custom.take() {
       app_guard.made_for_you_custom = custom;
     }
-    {
-      let mut lib_cache = sptune_core::library_cache::LibraryCache::new();
-      lib_cache.ensure_loaded();
-      if let Some((maps, _)) =
-        lib_cache.get_typed::<std::collections::HashMap<String, String>>("for_you_covers")
-      {
-        if let Some(cached) = maps.into_iter().next() {
-          for (k, v) in cached {
-            app_guard.for_you_playlist_covers.entry(k).or_insert(v);
-          }
-        }
-      }
-      if let Some((saved_tracks, _)) =
-        lib_cache.get_typed::<rspotify::model::SavedTrack>("saved_tracks")
-      {
-        for st in saved_tracks {
-          if let Some(id) = st.track.id {
-            app_guard.liked_song_ids_set.insert(id.to_string());
-          }
-        }
-      }
-      let missing_any = app_guard
-        .made_for_you_custom
-        .iter()
-        .any(|(_, pid)| !app_guard.for_you_playlist_covers.contains_key(pid));
-      if missing_any {
-        app_guard.dispatch(IoEvent::FetchForYouCovers);
-      }
-    }
     if let Some(uri) = saved.last_played_track.take() {
       app_guard.saved_last_track = Some(uri);
+    }
+  }
+  if !is_mock {
+    let mut lib_cache = sptune_core::library_cache::LibraryCache::new();
+    lib_cache.ensure_loaded();
+    if let Some((items, total)) =
+      lib_cache.get_typed::<rspotify::model::SimplifiedPlaylist>("playlists")
+    {
+      if !items.is_empty() {
+        app_guard.playlists = Some(rspotify::model::Page {
+          href: String::new(),
+          limit: 0,
+          next: None,
+          offset: 0,
+          previous: None,
+          total,
+          items,
+        });
+        app_guard.apply_pinned_playlist_order();
+      }
+    }
+    if let Some((users, _)) = lib_cache.get_typed::<rspotify::model::PrivateUser>("profile") {
+      if let Some(user) = users.into_iter().next() {
+        app_guard.user = Some(user);
+      }
+    }
+    if let Some((maps, _)) =
+      lib_cache.get_typed::<std::collections::HashMap<String, String>>("for_you_covers")
+    {
+      if let Some(cached) = maps.into_iter().next() {
+        for (k, v) in cached {
+          app_guard.for_you_playlist_covers.entry(k).or_insert(v);
+        }
+      }
+    }
+    if let Some((saved_tracks, _)) =
+      lib_cache.get_typed::<rspotify::model::SavedTrack>("saved_tracks")
+    {
+      for st in saved_tracks {
+        if let Some(id) = st.track.id {
+          app_guard.liked_song_ids_set.insert(id.to_string());
+        }
+      }
+    }
+    let uri_map = app_guard.playlist_cache.write().ok().map(|mut pcache| {
+      pcache.ensure_loaded();
+      pcache.all_track_uris()
+    });
+    if let Some(uri_map) = uri_map {
+      app_guard.playlist_uri_map = uri_map;
+    }
+    let missing_any = app_guard
+      .made_for_you_custom
+      .iter()
+      .any(|(_, pid)| !app_guard.for_you_playlist_covers.contains_key(pid));
+    if missing_any {
+      app_guard.dispatch(IoEvent::FetchForYouCovers);
     }
   }
   if is_mock {
@@ -656,23 +569,16 @@ of the app. Beware that this comes at a CPU cost!",
     }
   }
 
-  // Work with the cli (not really async)
   if let Some(cmd) = matches.subcommand_name() {
-    // Save, because we checked if the subcommand is present at runtime
     let m = matches.subcommand_matches(cmd).unwrap();
     let network = Network::new(spotify, client_config, &app);
     println!(
       "{}",
       cli::handle_matches(m, cmd.to_string(), network, user_config).await?
     );
-  // Launch the UI (async)
   } else {
     let cloned_app = Arc::clone(&app);
-    // Periodic sweeper: keeps the suspend/trim/mem-limit policy applied
-    // while the UI runs. Spotify keeps spawning helper processes for several
-    // seconds after the browser starts, and Spotify may not have been
-    // launched by sptune at all — a one-shot launch sweep can't cover either.
-    // The registry in platform::spotify keeps every pid suspend-once.
+    // Periodic sweeper: keeps the suspend/trim/mem-limit policy applied while the UI runs.
     {
       let sweeper_app = Arc::clone(&app);
       std::thread::spawn(move || loop {
@@ -696,7 +602,6 @@ of the app. Beware that this comes at a CPU cost!",
         if mem_limit != 0 {
           #[cfg(target_os = "linux")]
           {
-            // cgroup.procs writes are idempotent, so re-adding known pids is fine
             let kids = crate::platform::linux::descendants_of(root);
             if kids.is_empty() {
               crate::platform::linux::apply_memory_limits_pids(&[root]);
@@ -712,17 +617,9 @@ of the app. Beware that this comes at a CPU cost!",
       let mut network = Network::new(spotify, client_config, &app);
       start_tokio(sync_io_rx, &mut network);
     });
-    // OS media events (GSMTC/MPRIS): track changes wake the playbar without
-    // spending API tokens. Dies silently where unsupported; the poll below
-    // and the 5s cadence keep working regardless.
     crate::platform::media_watch::spawn_media_watcher(sync_io_tx.clone());
     crate::platform::tray_ipc::spawn(Arc::clone(&cloned_app));
     crate::platform::tray::spawn_tray(sync_io_tx.clone(), Arc::clone(&cloned_app));
-    // Restore the last session: volume/shuffle/repeat apply only when
-    // nothing is already playing (gated inside AutoRestore), last
-    // page/sort always. One event instead of the old ResumeState + ChangeVolume pair.
-    // GetCurrentPlayback goes first so AutoRestore (and the first paint)
-    // can read the live state instead of paying a second fetch.
     if SystemTime::now() >= token_expiry {
       let _ = sync_io_tx.send(IoEvent::RefreshAuthentication);
     }
@@ -759,10 +656,7 @@ fn start_tokio(io_rx: std::sync::mpsc::Receiver<IoEvent>, network: &mut Network)
   });
   let (ctrl_tx, mut ctrl_rx) = tokio::sync::mpsc::unbounded_channel::<IoEvent>();
   let (bg_tx, mut bg_rx) = tokio::sync::mpsc::unbounded_channel::<IoEvent>();
-  // Pump std::sync::mpsc into two Tokio priority channels so the Tokio
-  // current_thread runtime NEVER parks on a blocking recv() (which previously
-  // froze soloist_ws::watch, cover fetches, and device transfers whenever
-  // io_rx went idle).
+  // Pump std::sync::mpsc into two Tokio priority channels so the Tokio current_thread runtime NE...
   std::thread::Builder::new()
     .name("sptune-io-pump".into())
     .spawn(move || {
@@ -805,7 +699,6 @@ fn start_tokio(io_rx: std::sync::mpsc::Receiver<IoEvent>, network: &mut Network)
 }
 
 async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> {
-  // Terminal initialization
   let mut stdout = stdout();
   crate::platform::window::init();
   if user_config.terminal.alt_screen {
@@ -827,9 +720,6 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
   }
 
   let mut terminal = Terminal::new(backend)?;
-  // Clear the alternate screen so no scroll offset from the regular screen
-  // survives into the TUI (a leftover offset hides the top rows of the app,
-  // which is where the figlet banner starts).
   terminal.clear()?;
   terminal.hide_cursor()?;
 
@@ -841,8 +731,6 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
     user_config.terminal.mouse_y_offset,
   );
   app.lock().await.ui_wake = Some(events.wake_handle());
-
-  // play music on, if not send them to the device selection view
 
   let mut is_first_render = true;
   let mut last_refresh_attempt = SystemTime::UNIX_EPOCH;
@@ -858,15 +746,8 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
   let is_tmux = std::env::var_os("TMUX").is_some_and(|v| !v.is_empty());
 
   loop {
-    // Wait for the next event WITHOUT holding the app lock, so the network
-    // thread can keep processing (playback polls, page loads, likes) while
-    // the UI idles; holding the lock here starved the network thread and the
-    // whole program got laggier the longer it ran.
     let event = events.next()?;
 
-    // Apply every event already queued behind this one before drawing a
-    // single frame: wheel/drag floods would otherwise cost one full redraw
-    // per event and fall behind the input by seconds.
     let mut batch = vec![event];
     while let Ok(tail) = events.try_next() {
       batch.push(tail);
@@ -875,16 +756,12 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
 
     let mut app = app.lock().await;
     let mut needs_redraw = is_first_render;
-    // Backend mutations (add/remove/unlike) flag the screen dirty so the
-    // change paints on the next iteration without waiting for input.
     if app.ui_dirty {
       app.ui_dirty = false;
       needs_redraw = true;
     }
-    // Get the size of the screen on each loop to account for resize event
     if let Ok(size) = terminal.backend().size() {
       let size = Rect::from(size);
-      // Reset the help menu is the terminal was resized
       if is_first_render || app.size != size {
         app.help_menu_max_lines = 0;
         app.help_scroll_offset = 0;
@@ -898,10 +775,6 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
         }
         needs_redraw = true;
 
-        // Page size is the API max regardless of terminal size; the screen
-        // renders a viewport of what fits, so bigger pages stay invisible.
-        // Only dispatch when the limit actually changes (default is already
-        // the API max), so the first-render no-op stays out of the request log.
         if app.large_search_limit != backend::API_MAX_LIMIT {
           app.dispatch(IoEvent::UpdateSearchLimits(
             backend::API_MAX_LIMIT,
@@ -909,7 +782,6 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
           ));
         }
 
-        // Shortcuts page fills help_full_rect (height-4); table reserves 3 for borders+header
         if app.size.height > 7 {
           app.help_menu_max_lines = (app.size.height as u32).saturating_sub(7);
         } else {
@@ -920,7 +792,6 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
 
     let mut quit = false;
     for event in batch {
-      // cooldown 60s so a failed refetch (main.rs:505 every 250ms) doesn't tight-loop
       let now = SystemTime::now();
       if !app.auth_reauth_required
         && now > app.spotify_token_expiry
@@ -945,14 +816,10 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
 
               let current_active_block = app.get_current_route().active_block;
 
-              // To avoid swallowing the global key presses `q` and `-` make a special
-              // case for the input handler
               if current_active_block == ActiveBlock::Input {
                 handlers::input_handler(key, &mut app);
               } else if key == app.user_config.keys.back {
                 if app.get_current_route().active_block != ActiveBlock::Input {
-                  // Go back through navigation stack when not in search input mode and exit the app if there are no more places to back to
-
                   let pop_result = match app.pop_navigation_stack() {
                     Some(ref x) if x.id == RouteId::Search => app.pop_navigation_stack(),
                     Some(x) => Some(x),
@@ -979,8 +846,10 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
           terminal_focused = focused;
           events.set_unfocused(!focused);
           if focused {
+            app.on_focus_gained();
             needs_redraw = true;
           } else {
+            app.terminal_focused = false;
             events.set_fast_tick(false);
             app.visualizer.stop();
           }
@@ -1003,7 +872,6 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
     if quit {
       break;
     }
-    // idle throttle — skip full redraw when paused/unfocused and no input; cuts wake-ups to ~0
     if !needs_redraw || !terminal_focused {
       drop(app);
       continue;
@@ -1064,11 +932,13 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
 
     let sync_out = app.user_config.terminal.truecolor;
     if sync_out {
-      let _ = execute!(terminal.backend_mut(), crossterm::terminal::BeginSynchronizedUpdate);
+      let _ = execute!(
+        terminal.backend_mut(),
+        crossterm::terminal::BeginSynchronizedUpdate
+      );
     }
     app.thumb_loader.placements.borrow_mut().clear();
     terminal.draw(|f| {
-      // Paint the theme background so "black theme" is actually black
       f.render_widget(
         Block::default().style(Style::default().bg(app.user_config.theme.background)),
         f.area(),
@@ -1111,13 +981,14 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
       }
     }
     if sync_out {
-      let _ = execute!(terminal.backend_mut(), crossterm::terminal::EndSynchronizedUpdate);
+      let _ = execute!(
+        terminal.backend_mut(),
+        crossterm::terminal::EndSynchronizedUpdate
+      );
     }
 
     if active_block == ActiveBlock::Input {
       terminal.show_cursor()?;
-      // Put the cursor back inside the search box (replicated header geometry,
-      // matching what the drawer renders, so it tracks layout changes).
       let margin = tui::layout::get_main_layout_margin(&app);
       let input_box = ratatui::layout::Rect::new(
         margin,
@@ -1127,8 +998,6 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
       );
       let search_box = tui::layout::search_box_rect(&app, input_box);
       let w = terminal.backend_mut();
-      // Scroll the input so the cursor stays in view; drawer uses the same
-      // viewport (inner width minus the clear ✕ reserve).
       let input_string: String = app.input.iter().collect();
       let inner_w = search_box.width.saturating_sub(2) as usize;
       let reserve = if app.input.is_empty() { 0 } else { 3 };
@@ -1144,12 +1013,13 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
       terminal.hide_cursor()?;
     }
 
-    // Delay spotify request until first render, will have the effect of improving
-    // startup speed
+    // Delay spotify request until first render, will have the effect of improving startup speed
     if is_first_render {
       app.first_draw_ms = Some(app.startup_at.elapsed().as_millis() as u64);
       app.dispatch(IoEvent::GetPlaylists);
-      app.dispatch(IoEvent::GetUser);
+      if app.user.is_none() {
+        app.dispatch(IoEvent::GetUser);
+      }
       let soloist_transfer = app
         .user_config
         .soloist
@@ -1164,9 +1034,6 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
           device_name,
         });
       }
-      // No GetCurrentPlayback here: startup already queued one before
-      // AutoRestore, so this would be a duplicate roundtrip ahead of
-      // the playlist/user responses.
       app.help_docs_size = tui::help::get_help_docs(&app.user_config.keys).len() as u32;
 
       is_first_render = false;
@@ -1200,9 +1067,6 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
   let _ = kitty_placed.take();
   terminal.show_cursor()?;
 
-  // The single save point: the full snapshot (settings + playback state +
-  // last track) is written here and nowhere else — nothing is saved during
-  // the session.
   {
     let guard = app.lock().await;
     if !guard.mock_mode {

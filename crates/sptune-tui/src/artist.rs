@@ -278,7 +278,9 @@ pub(super) fn draw_artist_page(f: &mut Frame, app: &App, layout_chunk: Rect) {
       if b.experimental_playlist_covers {
         let slots: Vec<super::tables::CoverSlot> = (offset..offset.saturating_add(visible_rows))
           .map(|i| match artist.top_tracks.get(i) {
-            Some(t) => super::tables::CoverSlot::Track(crate::cover_art::pick_thumb_url(&t.album.images)),
+            Some(t) => {
+              super::tables::CoverSlot::Track(crate::cover_art::pick_thumb_url(&t.album.images))
+            }
             None => super::tables::CoverSlot::Skip,
           })
           .collect();

@@ -1,7 +1,6 @@
+use super::common_key_events;
 use super::original_track_id;
 use crate::app::{ActiveBlock, App};
-use super::{common_key_events,
-};
 use crate::backend::IoEvent;
 use crate::event::Key;
 use rspotify::model::{context::CurrentPlaybackContext, PlayableItem};

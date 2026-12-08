@@ -1,0 +1,13 @@
+PackageIdentifier: ProxyWorks.sptune
+PackageVersion: 3.1.1
+InstallerType: zip
+NestedInstallerType: portable
+NestedInstallerFiles:
+  - RelativeFilePath: sptune.exe
+    PortableCommandAlias: sptune
+Installers:
+  - Architecture: x64
+    InstallerUrl: https://github.com/proxylat/sptune/releases/download/v3.1.1/sptune-v3.1.1-x86_64-pc-windows-msvc.zip
+    InstallerSha256: REPLACE_WITH_SHA256_FROM_SHA256SUMS
+ManifestType: installer
+ManifestVersion: 1.6.0

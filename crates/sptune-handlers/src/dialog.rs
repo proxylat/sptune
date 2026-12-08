@@ -204,10 +204,13 @@ fn handle_add_to_playlist_dialog(key: Key, app: &mut App) {
         .and_then(|p| p.items.get(app.playlist_picker_index))
         .map(|playlist| playlist.id.to_string());
       app.pop_navigation_stack();
+      let track = app.pending_track.take();
       if let Some(playlist_id) = playlist_id {
+        app.optimistic_add_track_to_playlist(&playlist_id, &uri, track.as_ref());
         app.dispatch(crate::backend::IoEvent::AddTrackToPlaylist(
           uri,
           playlist_id,
+          track.map(Box::new),
         ));
       }
     }

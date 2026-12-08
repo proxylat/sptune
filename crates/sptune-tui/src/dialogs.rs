@@ -336,10 +336,9 @@ pub(super) fn draw_dialog(f: &mut Frame, app: &App) {
       _ => {
         if let Some(playlist) = app.dialog.as_ref() {
           let bounds = f.area();
-          // maybe do this better
-          let width = std::cmp::min(bounds.width - 2, 45);
-          let height = 8;
-          let left = (bounds.width - width) / 2;
+          let width = bounds.width.saturating_sub(2).min(45);
+          let height = 8u16.min(bounds.height);
+          let left = bounds.width.saturating_sub(width) / 2;
           let top = bounds.height / 4;
 
           let rect = Rect::new(left, top, width, height);
@@ -363,8 +362,6 @@ pub(super) fn draw_dialog(f: &mut Frame, app: &App) {
             .constraints([Constraint::Min(3), Constraint::Length(3)])
             .split(rect);
 
-          // suggestion: possibly put this as part of
-          // app.dialog, but would have to introduce lifetime
           let text = vec![
             Line::from(Span::raw("Are you sure you want to delete the playlist: ")),
             Line::from(Span::styled(

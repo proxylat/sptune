@@ -1,0 +1,30 @@
+name: "sptune"
+arch: "${NFPM_ARCH}"
+platform: "linux"
+version: "${NFPM_VERSION}"
+section: "sound"
+priority: "optional"
+maintainer: "Proxy Works <https://github.com/proxylat/sptune>"
+description: "A terminal user interface for Spotify"
+homepage: "https://github.com/proxylat/sptune"
+license: "MIT"
+
+contents:
+  - src: target/release/sptune
+    dst: /usr/bin/sptune
+    file_info:
+      mode: 0755
+  - src: README.md
+    dst: /usr/share/doc/sptune/README.md
+  - src: LICENSE
+    dst: /usr/share/doc/sptune/LICENSE
+
+overrides:
+  deb:
+    depends:
+      - libpulse0
+      - libdbus-1-3
+  rpm:
+    depends:
+      - pulseaudio-libs
+      - dbus-libs

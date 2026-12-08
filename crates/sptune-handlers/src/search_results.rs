@@ -1,7 +1,6 @@
+use super::common_key_events;
 use super::is_unplayable;
 use crate::app::{ActiveBlock, App, DialogContext, RouteId, SearchResultBlock, TrackTableContext};
-use super::{common_key_events,
-};
 use crate::backend::IoEvent;
 use crate::event::Key;
 use rspotify::model::Id;

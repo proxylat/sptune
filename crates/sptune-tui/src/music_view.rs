@@ -408,7 +408,11 @@ pub(super) fn draw_music_visualizer(f: &mut Frame, app: &App, area: Rect) {
       let half_w = (inner.width / 2).max(1) as usize;
       let center_x = inner.x + inner.width / 2;
       for i in 0..half_w {
-        let pos = if half_w > 1 { i as f32 / (half_w - 1) as f32 } else { 0.0 };
+        let pos = if half_w > 1 {
+          i as f32 / (half_w - 1) as f32
+        } else {
+          0.0
+        };
         let v = sample_interpolated(app, pos, false);
         let filled = (v * h).round() as u16;
         for r in 0..filled.min(inner.height) {
@@ -434,7 +438,11 @@ pub(super) fn draw_music_visualizer(f: &mut Frame, app: &App, area: Rect) {
       // Layered density bands (░▒▓█) rising from the bottom horizon.
       const SHADES: [&str; 4] = ["░", "▒", "▓", "█"];
       for cx in 0..inner.width as usize {
-        let pos = if inner.width > 1 { cx as f32 / (inner.width - 1) as f32 } else { 0.0 };
+        let pos = if inner.width > 1 {
+          cx as f32 / (inner.width - 1) as f32
+        } else {
+          0.0
+        };
         let v = sample_interpolated(app, pos, false);
         let filled = (v * h).round() as u16;
         for r in 0..filled.min(inner.height) {
@@ -869,7 +877,6 @@ pub(super) fn draw_music_panel(f: &mut Frame, app: &App, rects: &MusicViewRects)
   );
 }
 
-
 const BRAILLE_BITS: [[u8; 2]; 4] = [[0x01, 0x08], [0x02, 0x10], [0x04, 0x20], [0x40, 0x80]];
 
 struct VizScratch {
@@ -1083,7 +1090,9 @@ fn build_crt_lut(base_rgb: (u8, u8, u8), truecolor: bool) -> [Style; 16] {
     let p = (i as f32 + 0.5) / 16.0;
     *slot = if !truecolor {
       if p > 0.82 {
-        Style::default().fg(Color::White).add_modifier(Modifier::BOLD)
+        Style::default()
+          .fg(Color::White)
+          .add_modifier(Modifier::BOLD)
       } else if p > 0.35 {
         Style::default().fg(Color::Green)
       } else {
@@ -1094,7 +1103,9 @@ fn build_crt_lut(base_rgb: (u8, u8, u8), truecolor: bool) -> [Style; 16] {
       let r = (base_rgb.0 as f32 + (255.0 - base_rgb.0 as f32) * blend) as u8;
       let g = (base_rgb.1 as f32 + (255.0 - base_rgb.1 as f32) * blend) as u8;
       let b = (base_rgb.2 as f32 + (255.0 - base_rgb.2 as f32) * blend) as u8;
-      Style::default().fg(Color::Rgb(r, g, b)).add_modifier(Modifier::BOLD)
+      Style::default()
+        .fg(Color::Rgb(r, g, b))
+        .add_modifier(Modifier::BOLD)
     } else {
       let scale = (0.16 + p * 0.98).clamp(0.16, 1.0);
       Style::default().fg(Color::Rgb(
@@ -1182,7 +1193,9 @@ fn flush_crt_dual(
       let r = (core_rgb.0 as f32 + (255.0 - core_rgb.0 as f32) * blend) as u8;
       let g = (core_rgb.1 as f32 + (255.0 - core_rgb.1 as f32) * blend) as u8;
       let b = (core_rgb.2 as f32 + (255.0 - core_rgb.2 as f32) * blend) as u8;
-      Style::default().fg(Color::Rgb(r, g, b)).add_modifier(Modifier::BOLD)
+      Style::default()
+        .fg(Color::Rgb(r, g, b))
+        .add_modifier(Modifier::BOLD)
     } else {
       let scale = (0.18 + (p / 0.72) * 0.82).clamp(0.18, 1.0);
       Style::default().fg(Color::Rgb(
@@ -1213,12 +1226,16 @@ fn draw_crt_graticule_at(
     Style::default()
   };
   let grid_style = if truecolor {
-    bg_style.fg(ratatui::style::Color::Rgb(grid_rgb.0, grid_rgb.1, grid_rgb.2))
+    bg_style.fg(ratatui::style::Color::Rgb(
+      grid_rgb.0, grid_rgb.1, grid_rgb.2,
+    ))
   } else {
     Style::default().fg(ratatui::style::Color::DarkGray)
   };
   let axis_style = if truecolor {
-    bg_style.fg(ratatui::style::Color::Rgb(axis_rgb.0, axis_rgb.1, axis_rgb.2))
+    bg_style.fg(ratatui::style::Color::Rgb(
+      axis_rgb.0, axis_rgb.1, axis_rgb.2,
+    ))
   } else {
     Style::default().fg(ratatui::style::Color::DarkGray)
   };
@@ -1332,11 +1349,7 @@ fn draw_crt_vector(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
       let frac = s as f32 / STEPS as f32;
       let th = frac * std::f32::consts::TAU;
       let idx = (s * n / STEPS) % n;
-      let w0 = (wave[idx]
-        + wave[(idx + 2) % n]
-        + wave[(idx + 4) % n]
-        + wave[(idx + 6) % n])
-        * 0.25;
+      let w0 = (wave[idx] + wave[(idx + 2) % n] + wave[(idx + 4) % n] + wave[(idx + 6) % n]) * 0.25;
       let r = 0.58 + 0.22 * mid * (2.0 * th + t).sin() + 0.22 * (w0 * gain).tanh();
       let x0 = r * th.cos();
       let y0 = r * th.sin() * (0.72 + 0.16 * (t * 0.7).cos());
@@ -1359,8 +1372,10 @@ fn draw_crt_mandala(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
     return;
   }
   let bass = (app.visualizer.smooth(0) + app.visualizer.smooth(1) + app.visualizer.smooth(2)) / 3.0;
-  let mid = (app.visualizer.smooth(8) + app.visualizer.smooth(10) + app.visualizer.smooth(12)) / 3.0;
-  let high = (app.visualizer.smooth(18) + app.visualizer.smooth(20) + app.visualizer.smooth(22)) / 3.0;
+  let mid =
+    (app.visualizer.smooth(8) + app.visualizer.smooth(10) + app.visualizer.smooth(12)) / 3.0;
+  let high =
+    (app.visualizer.smooth(18) + app.visualizer.smooth(20) + app.visualizer.smooth(22)) / 3.0;
   let rot = app.visualizer.phase;
   let cx = (w * 2) as f32 * 0.5;
   let cy = (h * 4) as f32 * 0.5;
@@ -1489,17 +1504,31 @@ fn draw_crt_snowflake(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App)
   }
   let truecolor = app.user_config.terminal.truecolor;
   let crt_bg = (3u8, 8u8, 6u8);
-  draw_crt_graticule(buf, inner, truecolor, crt_bg, (16, 42, 32), (22, 56, 42), false);
+  draw_crt_graticule(
+    buf,
+    inner,
+    truecolor,
+    crt_bg,
+    (16, 42, 32),
+    (22, 56, 42),
+    false,
+  );
 
-  let bass =
-    (app.visualizer.smooth(0) + app.visualizer.smooth(1) + app.visualizer.smooth(2) + app.visualizer.smooth(3))
-      * 0.25;
-  let mid =
-    (app.visualizer.smooth(6) + app.visualizer.smooth(8) + app.visualizer.smooth(10) + app.visualizer.smooth(12))
-      * 0.25;
-  let high =
-    (app.visualizer.smooth(16) + app.visualizer.smooth(18) + app.visualizer.smooth(20) + app.visualizer.smooth(22))
-      * 0.25;
+  let bass = (app.visualizer.smooth(0)
+    + app.visualizer.smooth(1)
+    + app.visualizer.smooth(2)
+    + app.visualizer.smooth(3))
+    * 0.25;
+  let mid = (app.visualizer.smooth(6)
+    + app.visualizer.smooth(8)
+    + app.visualizer.smooth(10)
+    + app.visualizer.smooth(12))
+    * 0.25;
+  let high = (app.visualizer.smooth(16)
+    + app.visualizer.smooth(18)
+    + app.visualizer.smooth(20)
+    + app.visualizer.smooth(22))
+    * 0.25;
   // Full 0..TAU phase rotation is seamless under 6-fold symmetry (zero wrap glitch).
   let rot = app.visualizer.phase;
   let cx = (w * 2) as f32 * 0.5;
@@ -1649,8 +1678,7 @@ fn draw_crt_cusp(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
         if in_ray {
           let frac = (k - ray_start) as f32 / (end_idx - ray_start).max(1) as f32;
           let env = (frac * std::f32::consts::PI).sin();
-          let jit = ((k as f32 * 1.9 + t_sec * 18.0).sin()
-            + (k as f32 * 3.7 - t_sec * 24.0).cos())
+          let jit = ((k as f32 * 1.9 + t_sec * 18.0).sin() + (k as f32 * 3.7 - t_sec * 24.0).cos())
             * 0.8
             * env;
           py_f = (py_f + jit).min(axis_py - 5.0);
@@ -1659,7 +1687,11 @@ fn draw_crt_cusp(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
         let dx = u * axis_half_x;
         let px_r = (cx + dx).round() as isize;
         let px_l = (cx - dx).round() as isize;
-        let e = if in_ray || k + 2 >= end_idx { 1.0 } else { body_e };
+        let e = if in_ray || k + 2 >= end_idx {
+          1.0
+        } else {
+          body_e
+        };
         if let Some((lx, ly)) = prev_r {
           sc.line_crt(lx, ly, px_r, py, e);
         }
@@ -1673,20 +1705,34 @@ fn draw_crt_cusp(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
       let apex_y = (baseline_y - peak_h).round() as isize;
       sc.plot_crt(cx.round() as isize, apex_y, 1.0);
     }
-    flush_crt_dual(buf, inner, &sc, (225, 255, 235), halo_rgb, crt_bg, truecolor);
+    flush_crt_dual(
+      buf,
+      inner,
+      &sc,
+      (225, 255, 235),
+      halo_rgb,
+      crt_bg,
+      truecolor,
+    );
   });
 }
 
 fn crt_bass_mid_high(app: &App) -> (f32, f32, f32) {
-  let bass =
-    (app.visualizer.smooth(0) + app.visualizer.smooth(1) + app.visualizer.smooth(2) + app.visualizer.smooth(3))
-      * 0.25;
-  let mid =
-    (app.visualizer.smooth(6) + app.visualizer.smooth(8) + app.visualizer.smooth(10) + app.visualizer.smooth(12))
-      * 0.25;
-  let high =
-    (app.visualizer.smooth(16) + app.visualizer.smooth(18) + app.visualizer.smooth(20) + app.visualizer.smooth(22))
-      * 0.25;
+  let bass = (app.visualizer.smooth(0)
+    + app.visualizer.smooth(1)
+    + app.visualizer.smooth(2)
+    + app.visualizer.smooth(3))
+    * 0.25;
+  let mid = (app.visualizer.smooth(6)
+    + app.visualizer.smooth(8)
+    + app.visualizer.smooth(10)
+    + app.visualizer.smooth(12))
+    * 0.25;
+  let high = (app.visualizer.smooth(16)
+    + app.visualizer.smooth(18)
+    + app.visualizer.smooth(20)
+    + app.visualizer.smooth(22))
+    * 0.25;
   (bass, mid, high)
 }
 
@@ -1699,7 +1745,15 @@ fn draw_crt_lissajous(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App)
   }
   let truecolor = app.user_config.terminal.truecolor;
   let crt_bg = (2u8, 6u8, 6u8);
-  draw_crt_graticule(buf, inner, truecolor, crt_bg, (14, 38, 36), (22, 62, 58), false);
+  draw_crt_graticule(
+    buf,
+    inner,
+    truecolor,
+    crt_bg,
+    (14, 38, 36),
+    (22, 62, 58),
+    false,
+  );
   let (bass, mid, high) = crt_bass_mid_high(app);
   let wave = app.visualizer.wave_smooth();
   let bs = beat_scale(bass, app.visualizer.flux);
@@ -1751,7 +1805,15 @@ fn draw_crt_vortex(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
   }
   let truecolor = app.user_config.terminal.truecolor;
   let crt_bg = (3u8, 6u8, 2u8);
-  draw_crt_graticule(buf, inner, truecolor, crt_bg, (18, 36, 14), (30, 58, 22), false);
+  draw_crt_graticule(
+    buf,
+    inner,
+    truecolor,
+    crt_bg,
+    (18, 36, 14),
+    (30, 58, 22),
+    false,
+  );
   let (bass, mid, _) = crt_bass_mid_high(app);
   let bs = beat_scale(bass, app.visualizer.flux);
   let cx = (w * 2) as f32 * 0.5;
@@ -1772,7 +1834,11 @@ fn draw_crt_vortex(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
       let (st, ct) = tilt.sin_cos();
       let off_x = (1.0 - t) * rad * 0.16 * (rot + t * 2.0).cos();
       let off_y = (1.0 - t) * rad * 0.16 * (rot + t * 2.0).sin();
-      let energy = if r_i < 2 { 0.96 } else { 0.48 + (1.0 - t) * 0.30 };
+      let energy = if r_i < 2 {
+        0.96
+      } else {
+        0.48 + (1.0 - t) * 0.30
+      };
       let mut prev: Option<(isize, isize)> = None;
       for s in 0..=STEPS {
         let th = (s as f32 / STEPS as f32) * std::f32::consts::TAU;
@@ -1799,7 +1865,15 @@ fn draw_crt_torus(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
   }
   let truecolor = app.user_config.terminal.truecolor;
   let crt_bg = (6u8, 3u8, 1u8);
-  draw_crt_graticule(buf, inner, truecolor, crt_bg, (38, 22, 10), (62, 34, 16), false);
+  draw_crt_graticule(
+    buf,
+    inner,
+    truecolor,
+    crt_bg,
+    (38, 22, 10),
+    (62, 34, 16),
+    false,
+  );
   let (bass, mid, _) = crt_bass_mid_high(app);
   let bs = beat_scale(bass, app.visualizer.flux);
   let cx = (w * 2) as f32 * 0.5;
@@ -1851,7 +1925,15 @@ fn draw_crt_prism(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App) {
   }
   let truecolor = app.user_config.terminal.truecolor;
   let crt_bg = (2u8, 7u8, 4u8);
-  draw_crt_graticule(buf, inner, truecolor, crt_bg, (14, 38, 24), (24, 62, 38), false);
+  draw_crt_graticule(
+    buf,
+    inner,
+    truecolor,
+    crt_bg,
+    (14, 38, 24),
+    (24, 62, 38),
+    false,
+  );
   let (bass, mid, _) = crt_bass_mid_high(app);
   let bs = beat_scale(bass, app.visualizer.flux);
   let cx = (w * 2) as f32 * 0.5;
@@ -1899,7 +1981,15 @@ fn draw_crt_fibonacci(buf: &mut ratatui::buffer::Buffer, inner: Rect, app: &App)
   }
   let truecolor = app.user_config.terminal.truecolor;
   let crt_bg = (6u8, 4u8, 1u8);
-  draw_crt_graticule(buf, inner, truecolor, crt_bg, (38, 24, 10), (62, 38, 16), false);
+  draw_crt_graticule(
+    buf,
+    inner,
+    truecolor,
+    crt_bg,
+    (38, 24, 10),
+    (62, 38, 16),
+    false,
+  );
   let (bass, mid, high) = crt_bass_mid_high(app);
   let wave = app.visualizer.wave_smooth();
   let bs = beat_scale(bass, app.visualizer.flux);

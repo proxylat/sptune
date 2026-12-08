@@ -1,6 +1,6 @@
-//! Offline showcase data for `--mock` mode (screenshots / demos).
-//! Contains zero personal data, makes zero network calls, and never touches
-//! saved state or token caches.
+//! Synthetic fixture data for `--mock` mode (screenshots / demos).
+//! Skips `state.json` persistence and populates placeholder playlists, tracks,
+//! and generated cover art.
 
 use crate::app::{ActiveBlock, App, RouteId, TrackTableContext};
 use chrono::TimeDelta;
@@ -420,9 +420,18 @@ pub fn populate_mock_app(app: &mut App) {
   app.cover_art = Some(("2222222222222222222201".to_string(), cover));
   app.user_config.behavior.experimental_playlist_covers = true;
   app.made_for_you_custom = vec![
-    ("Daily Mix 1".to_string(), "1111111111111111111101".to_string()),
-    ("Discover Weekly".to_string(), "1111111111111111111102".to_string()),
-    ("Release Radar".to_string(), "1111111111111111111103".to_string()),
+    (
+      "Daily Mix 1".to_string(),
+      "1111111111111111111101".to_string(),
+    ),
+    (
+      "Discover Weekly".to_string(),
+      "1111111111111111111102".to_string(),
+    ),
+    (
+      "Release Radar".to_string(),
+      "1111111111111111111103".to_string(),
+    ),
   ];
   for (idx, (_, pid)) in app.made_for_you_custom.iter().enumerate() {
     let url = format!("mock://playlist/{pid}");

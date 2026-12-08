@@ -42,12 +42,20 @@ name = "sptune"
 description = "A terminal user interface for Spotify"
 keywords = ["spotify", "tui", "cli", "terminal"]
 categories = ["command-line-utilities"]
-version = "3.0.0"
+version = "3.1.1"
 authors = ["Proxy Works"]
 edition = "2021"
 license = "MIT"
 documentation = "https://proxylat.github.io/sptune/"
 repository = "https://github.com/proxylat/sptune"
+
+[package.metadata.binstall]
+pkg-url = "{ repo }/releases/download/v{ version }/{ name }-v{ version }-{ target }{ archive-suffix }"
+bin-dir = "{ bin }{ binary-ext }"
+pkg-fmt = "tgz"
+
+[package.metadata.binstall.overrides.x86_64-pc-windows-msvc]
+pkg-fmt = "zip"
 
 [profile.release]
 lto = "thin"
@@ -79,6 +87,8 @@ futures.workspace = true
 chrono.workspace = true
 serde.workspace = true
 
+# Vendored rspotify-model patches Spotify's Feb 2026 Web API schema drift
+# (items/tracks dual deserialization and nullable fields on playback/playlists).
 [patch.crates-io]
 rspotify-model = { path = "vendor/rspotify-model" }
 

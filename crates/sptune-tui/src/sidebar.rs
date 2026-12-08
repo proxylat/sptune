@@ -11,6 +11,7 @@ use ratatui::{
   widgets::{Block, BorderType, Borders, List, ListItem, ListState, Paragraph},
   Frame,
 };
+use rspotify::prelude::Id;
 use std::time::Instant;
 use unicode_width::UnicodeWidthStr;
 
@@ -95,7 +96,14 @@ pub fn draw_playlist_block(f: &mut Frame, app: &App, layout_chunk: Rect) {
     let key = app
       .playlists
       .as_ref()
-      .map(|p| (p as *const _ as usize, p.items.len(), app.sidebar_minimized, gen))
+      .map(|p| {
+        (
+          p as *const _ as usize,
+          p.items.len(),
+          app.sidebar_minimized,
+          gen,
+        )
+      })
       .unwrap_or((0, 0, app.sidebar_minimized, gen));
     if slot.0 != key.0 || slot.1 != key.1 || slot.2 != key.2 || slot.3 != key.3 {
       slot.4 = match &app.playlists {
@@ -106,6 +114,8 @@ pub fn draw_playlist_block(f: &mut Frame, app: &App, layout_chunk: Rect) {
           .map(|(i, item)| {
             if app.sidebar_minimized {
               format!("{}", i + 1)
+            } else if app.is_playlist_pinned(item.id.id()) {
+              format!("* {}", item.name)
             } else {
               item.name.clone()
             }
@@ -151,8 +161,7 @@ pub fn draw_playlist_block(f: &mut Frame, app: &App, layout_chunk: Rect) {
       f,
       app,
       layout_chunk,
-      &title,
-      items,
+      (&title, items),
       highlight_state,
       ListSelection {
         selected: app.selected_playlist_index,
@@ -271,14 +280,19 @@ pub(super) fn draw_sidebar_section<S>(
     Paragraph::new(Span::styled(title.to_string(), title_style)),
     title_area,
   );
-  if rect.height <= 1 {
+  let top_pad: u16 = if title.contains("Playlists") || title == "P" {
+    2
+  } else {
+    1
+  };
+  if rect.height <= top_pad {
     return;
   }
   let list_rect = Rect::new(
     rect.x,
-    rect.y + 1,
+    rect.y + top_pad,
     rect.width,
-    rect.height.saturating_sub(1),
+    rect.height.saturating_sub(top_pad),
   );
   if title.contains("Playlists")
     && app.user_config.behavior.experimental_playlist_covers
@@ -434,9 +448,8 @@ fn draw_playlist_covers_list<S: AsRef<str>>(
       }
     }
     let is_selected = selection.selected == Some(i);
-    let is_hovered = app.user_config.behavior.enable_animations
-      && selection.hovered == Some(i)
-      && !is_selected;
+    let is_hovered =
+      app.user_config.behavior.enable_animations && selection.hovered == Some(i) && !is_selected;
     let name_style = if is_selected && focused {
       get_color(highlight_state, theme).add_modifier(Modifier::BOLD)
     } else if is_hovered {
@@ -558,7 +571,14 @@ pub fn draw_user_block(f: &mut Frame, app: &App, layout_chunk: Rect) {
         let key = app
           .playlists
           .as_ref()
-          .map(|p| (p as *const _ as usize, p.items.len(), app.sidebar_minimized, gen))
+          .map(|p| {
+            (
+              p as *const _ as usize,
+              p.items.len(),
+              app.sidebar_minimized,
+              gen,
+            )
+          })
           .unwrap_or((0, 0, app.sidebar_minimized, gen));
         if slot.0 != key.0 || slot.1 != key.1 || slot.2 != key.2 || slot.3 != key.3 {
           slot.4 = match &app.playlists {
@@ -569,6 +589,8 @@ pub fn draw_user_block(f: &mut Frame, app: &App, layout_chunk: Rect) {
               .map(|(i, it)| {
                 if app.sidebar_minimized {
                   format!("{}", i + 1)
+                } else if app.is_playlist_pinned(it.id.id()) {
+                  format!("* {}", it.name)
                 } else {
                   it.name.clone()
                 }

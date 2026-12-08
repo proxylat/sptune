@@ -646,7 +646,9 @@ impl UserConfig {
           .unwrap_or_default()
           .to_ascii_lowercase();
         if term_prog == "apple_terminal"
-          || std::env::var("NO_COLOR").map(|v| !v.is_empty()).unwrap_or(false)
+          || std::env::var("NO_COLOR")
+            .map(|v| !v.is_empty())
+            .unwrap_or(false)
         {
           t.truecolor = false;
         }

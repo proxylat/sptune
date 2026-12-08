@@ -34,7 +34,7 @@ fn lock_file_to_current_user(path: &Path) {
 pub struct ClientConfig {
   pub client_id: String,
   pub device_id: Option<String>,
-  // FIXME: port should be defined in `user_config` not in here
+  /// OAuth PKCE callback port (defaults to 8888), paired with `client_id`.
   pub port: Option<u16>,
   pub soloist_api_key: Option<String>,
 }

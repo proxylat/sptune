@@ -1,6 +1,4 @@
-pub(crate) use sptune_core::{
-  app, backend, cover_art, metadata, user_config, visualizer,
-};
+pub(crate) use sptune_core::{app, backend, cover_art, metadata, user_config, visualizer};
 
 pub mod help;
 pub mod layout;

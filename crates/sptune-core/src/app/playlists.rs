@@ -126,20 +126,16 @@ impl App {
   /// `snapshot_id` so unchanged complete playlists require 0 HTTP requests.
   pub fn open_playlist_instant(&mut self, playlist_id: &str, sidebar_snapshot: Option<&str>) {
     self.playlist_open_gen = self.playlist_open_gen.wrapping_add(1);
-    let cached = self
-      .playlist_cache
-      .write()
-      .ok()
-      .and_then(|mut cache| {
-        cache.ensure_playlist_loaded(playlist_id);
-        if cache.is_polluted(playlist_id) {
-          return None;
-        }
-        cache
-          .lookup(playlist_id)
-          .filter(|e| !e.items.is_empty())
-          .cloned()
-      });
+    let cached = self.playlist_cache.write().ok().and_then(|mut cache| {
+      cache.ensure_playlist_loaded(playlist_id);
+      if cache.is_polluted(playlist_id) {
+        return None;
+      }
+      cache
+        .lookup(playlist_id)
+        .filter(|e| !e.items.is_empty())
+        .cloned()
+    });
 
     if let Some(entry) = cached {
       let mut tracks = Vec::with_capacity(entry.items.len());
@@ -578,13 +574,18 @@ impl App {
     if !self.user_config.behavior.enable_add_to_playlist {
       return;
     }
-    self.pending_track = self
-      .current_playback_context
-      .as_ref()
-      .and_then(|c| match c.item.as_ref() {
-        Some(PlayableItem::Track(t)) if t.id.as_ref().map(|id| id.uri()).as_deref() == Some(uri.as_str()) => Some(t.clone()),
-        _ => None,
-      });
+    self.pending_track =
+      self
+        .current_playback_context
+        .as_ref()
+        .and_then(|c| match c.item.as_ref() {
+          Some(PlayableItem::Track(t))
+            if t.id.as_ref().map(|id| id.uri()).as_deref() == Some(uri.as_str()) =>
+          {
+            Some(t.clone())
+          }
+          _ => None,
+        });
     self.pending_track_uri = Some(uri);
     self.playlist_picker_index = 0;
     self.naming_playlist = false;
@@ -809,7 +810,10 @@ mod tests {
   fn extract_playlist_ids_deduplicates_and_caps() {
     let dup_input = "spotify:playlist:aaa spotify:playlist:bbb spotify:playlist:aaa \
                      https://open.spotify.com/playlist/bbb?si=1 spotify:playlist:ccc";
-    assert_eq!(App::extract_playlist_ids(dup_input), vec!["aaa", "bbb", "ccc"]);
+    assert_eq!(
+      App::extract_playlist_ids(dup_input),
+      vec!["aaa", "bbb", "ccc"]
+    );
 
     let many: String = (0..80)
       .map(|i| format!("spotify:playlist:id{i}"))

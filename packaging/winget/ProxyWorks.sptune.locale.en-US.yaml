@@ -1,0 +1,18 @@
+PackageIdentifier: ProxyWorks.sptune
+PackageVersion: 3.1.1
+PackageLocale: en-US
+Publisher: Proxy Works
+PublisherUrl: https://github.com/proxylat/sptune
+PackageName: sptune
+PackageUrl: https://proxylat.github.io/sptune/
+License: MIT
+LicenseUrl: https://github.com/proxylat/sptune/blob/main/LICENSE
+ShortDescription: A terminal user interface for Spotify
+Tags:
+  - spotify
+  - tui
+  - cli
+  - music
+  - terminal
+ManifestType: defaultLocale
+ManifestVersion: 1.6.0

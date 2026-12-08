@@ -1,6 +1,5 @@
+use super::common_key_events;
 use crate::app::{visible_library_options, ActiveBlock, App, RouteId, TrackTableContext};
-use super::{common_key_events,
-};
 use crate::backend::IoEvent;
 use crate::event::Key;
 

@@ -1,6 +1,5 @@
+use super::common_key_events;
 use crate::app::{ActiveBlock, App};
-use super::{common_key_events,
-};
 use crate::backend::IoEvent;
 use crate::event::Key;
 

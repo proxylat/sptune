@@ -1,7 +1,6 @@
-use crate::app::{App, DialogContext, TrackTableContext};
-use super::{common_key_events,
-};
+use super::common_key_events;
 use crate::app::{ActiveBlock, RouteId};
+use crate::app::{App, DialogContext, TrackTableContext};
 use crate::backend::IoEvent;
 use crate::event::Key;
 
@@ -30,6 +29,7 @@ pub fn handler(key: Key, app: &mut App) {
         }
       };
     }
+    Key::Ctrl('p') => app.toggle_pin_selected_playlist(),
     k if common_key_events::up_event(k) => {
       if let Some(p) = &app.playlists {
         let next_index =
@@ -211,5 +211,16 @@ mod tests {
       )]
     );
     assert_eq!(app.active_playlist_index, Some(2));
+  }
+
+  #[test]
+  fn ctrl_p_pins_selected_playlist() {
+    let mut app = App::default();
+    app.playlists = Some(mock_playlist_page(3));
+    app.selected_playlist_index = Some(2);
+    handler(Key::Ctrl('p'), &mut app);
+    // Ctrl+p pins index 2 and moves it to index 0 (rather than moving up to index 1).
+    assert_eq!(app.selected_playlist_index, Some(0));
+    assert!(app.is_playlist_pinned("mockplaylist2"));
   }
 }

@@ -137,8 +137,11 @@ pub fn handle_right_event(app: &mut App) {
 }
 
 pub fn handle_left_event(app: &mut App) {
-  // TODO: This should send you back to either library or playlist based on last selection
-  app.set_current_route_state(Some(ActiveBlock::Empty), Some(ActiveBlock::Library));
+  let target = match app.sidebar_latched_block {
+    Some(ActiveBlock::MyPlaylists) => ActiveBlock::MyPlaylists,
+    _ => ActiveBlock::Library,
+  };
+  app.set_current_route_state(Some(ActiveBlock::Empty), Some(target));
 }
 
 #[cfg(test)]

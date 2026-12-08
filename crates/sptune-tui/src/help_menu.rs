@@ -98,12 +98,9 @@ pub fn draw_help_menu(f: &mut Frame, app: &App) {
 pub(super) fn settings_rows_text<'a>(app: &App, style: &Style) -> Vec<ListItem<'a>> {
   let black_theme = app.user_config.theme.background == Color::Rgb(0, 0, 0);
   let on_off = |on: bool| if on { "on" } else { "off" };
-  // 43 rows: 8 headers + 7 blanks + 27 toggles + Shortcuts link, matching mouse.rs ROW_TO_TOGGLE
+  // 43 rows: 7 headers + 7 blanks + 28 toggles + Shortcuts link, matching mouse.rs ROW_TO_TOGGLE
   let header_style = Style::default()
     .fg(app.user_config.theme.text)
-    .add_modifier(Modifier::BOLD);
-  let danger_header_style = Style::default()
-    .fg(app.user_config.theme.error_text)
     .add_modifier(Modifier::BOLD);
   let mk_header = |s: &str, st: Style| ListItem::new(Span::styled(s.to_string(), st));
   let mk_row = |s: String| ListItem::new(Span::styled(s, *style));
@@ -245,7 +242,6 @@ pub(super) fn settings_rows_text<'a>(app: &App, style: &Style) -> Vec<ListItem<'
       .add_modifier(Modifier::UNDERLINED),
   )));
   rows.push(ListItem::new(Span::raw("".to_string())));
-  rows.push(mk_header("─ Danger Zone ─", danger_header_style));
   rows.push(mk_clear(match app.user_config.keys.clear_cache {
     Some(key) => format!("Clear cache ({})", key),
     None => "Clear cache".to_string(),

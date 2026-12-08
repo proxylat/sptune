@@ -306,14 +306,14 @@ fn track_fields_row(f: TrackFields) -> BackupRow {
 }
 
 fn escape_csv(field: &str) -> String {
-  let neutralized: std::borrow::Cow<'_, str> =
-    if field.starts_with(['=', '+', '-', '@', '\t', '\r'])
-      || field.trim_start().starts_with(['=', '+', '-', '@'])
-    {
-      std::borrow::Cow::Owned(format!("'{field}"))
-    } else {
-      std::borrow::Cow::Borrowed(field)
-    };
+  let neutralized: std::borrow::Cow<'_, str> = if field
+    .starts_with(['=', '+', '-', '@', '\t', '\r'])
+    || field.trim_start().starts_with(['=', '+', '-', '@'])
+  {
+    std::borrow::Cow::Owned(format!("'{field}"))
+  } else {
+    std::borrow::Cow::Borrowed(field)
+  };
   if neutralized.contains(['"', ',', '\n', '\r']) {
     format!("\"{}\"", neutralized.replace('"', "\"\""))
   } else {
@@ -395,7 +395,10 @@ mod tests {
     assert_eq!(escape_csv("@SUM(A1:A2)"), "'@SUM(A1:A2)");
     assert_eq!(escape_csv("\t=1+1"), "'\t=1+1");
     assert_eq!(escape_csv("\r=1+1"), "\"'\r=1+1\"");
-    assert_eq!(escape_csv("  =HYPERLINK(\"x\")"), "\"'  =HYPERLINK(\"\"x\"\")\"");
+    assert_eq!(
+      escape_csv("  =HYPERLINK(\"x\")"),
+      "\"'  =HYPERLINK(\"\"x\"\")\""
+    );
     assert_eq!(escape_csv("Normal Track Title"), "Normal Track Title");
     assert_eq!(escape_csv(""), "");
   }

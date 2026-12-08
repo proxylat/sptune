@@ -1,79 +1,6 @@
 use std::path::PathBuf;
 
-pub const LEAN_FLAGS: &[&str] = &[
-  "--headless=new",
-  "--force-prefers-reduced-motion",
-  "--intensive-wake-up-throttling-policy=0",
-  "--renderer-process-limit=1",
-  "--js-flags=--max-old-space-size=512 --optimize-for-size",
-  "--disable-v8-idle-tasks",
-  "--disable-background-networking",
-  "--disable-domain-reliability",
-  "--disable-component-update",
-  "--no-pings",
-  "--disable-breakpad",
-  "--disable-crash-reporter",
-  "--disable-in-process-stack-traces",
-  "--disable-stack-profiler",
-  "--disable-extensions",
-  "--disable-sync",
-  "--no-first-run",
-  "--no-default-browser-check",
-  "--disable-renderer-accessibility",
-  "--disable-speech-api",
-  "--disable-speech-synthesis-api",
-  "--disable-notifications",
-  "--disable-site-isolation-trials",
-  "--disable-logging",
-  "--disable-threaded-animation",
-  "--disable-threaded-compositing",
-  "--disable-remote-fonts",
-  "--disable-remote-playback-api",
-  "--disable-webgl2",
-  "--num-raster-threads=1",
-  "--disable-video-capture-use-gpu-memory-buffer",
-  "--disable-threaded-scrolling",
-  "--disable-component-extensions-with-background-pages",
-  "--disable-accelerated-video-decode",
-  "--disable-accelerated-mjpeg-decode",
-  "--disable-3d-apis",
-  "--disable-2d-canvas-clip-aa",
-  "--disable-gpu",
-  "--disable-gpu-watchdog",
-  "--disable-gpu-compositing",
-  "--disable-gpu-memory-buffer-compositor-resources",
-  "--disable-gpu-memory-buffer-video-frames",
-  "--disable-accelerated-video-encode",
-  "--disable-accelerated-2d-canvas",
-  "--disable-accelerated-jpeg-decoding",
-  "--blink-settings=imagesEnabled=false",
-  "--disable-webgl",
-  "--autoplay-policy=no-user-gesture-required",
-  "--touch-events=disabled",
-  "--disable-pinch",
-  "--disable-default-apps",
-  "--disable-translate",
-  "--disable-spell-checking",
-  "--disable-spell-check-service",
-  "--disable-hang-monitor",
-  "--disable-prompt-on-repost",
-  "--disable-client-side-phishing-detection",
-  "--disable-popup-blocking",
-  "--disable-gpu-rasterization",
-  "--disable-gpu-program-cache",
-  "--disable-gpu-shader-disk-cache",
-  "--disable-software-rasterizer",
-  "--disable-skia-graphite",
-  "--disable-lcd-text",
-  "--disable-smooth-scrolling",
-  "--disable-canvas-aa",
-  "--disable-dev-shm-usage",
-  "--disable-infobars",
-  "--disk-cache-size=0",
-  "--media-cache-size=0",
-  "--enable-features=AudioWorkletRealtimeThread,NetworkServiceInProcess,RestrictThreadPoolInBackground,ThrottleUnimportantFrameTimers",
-  "--disable-features=AudioServiceOutOfProcess,AudioServiceSandbox,AutofillAssistant,BackForwardCache,BackgroundFetch,CalculateNativeWinOcclusion,CompositeAfterPaint,DialMediaRouteProvider,GetDisplayMedia,HardwareMediaKeyHandling,HeavyAdIntervention,InterestFeedContentSuggestions,LayoutNG,MediaSession,MediaStreamTrackTransfer,NetworkServiceSandbox,OptimizationGuideModelDownloading,OptimizationHints,PaintHolding,PictureInPicture,PointerLock,RTCEncodedVideoFrames,SharedStorage,SpareRendererForSitePerProcess,StorageBuckets,StorageServiceOutOfProcess,TabHoverCards,TabHoverCardImages,Translate,TranslateUI,VideoCapture,WebBluetooth,WebHID,WebNFC,WebOTP,WebRtcRemoteEventLog,WebShare,WebUSB",
-];
+const DEFAULT_FLAGS_YML: &str = include_str!("../../../../chromium_flags.yml.example");
 
 pub fn chromium_flags_path() -> PathBuf {
   dirs::home_dir()
@@ -88,23 +15,26 @@ struct YmlFlags {
   flags: Vec<String>,
 }
 
-// chromium_flags.yml overrides LEAN_FLAGS entirely when present and non-empty.
+fn parse_flags_yml(s: &str) -> Option<Vec<String>> {
+  let v = serde_saphyr::from_str::<YmlFlags>(s).ok()?;
+  let filtered: Vec<String> = v
+    .flags
+    .into_iter()
+    .map(|f| f.trim().to_string())
+    .filter(|f| !f.is_empty())
+    .collect();
+  (!filtered.is_empty()).then_some(filtered)
+}
+
+// chromium_flags.yml overrides the embedded default flags when present and non-empty.
 pub fn load_flags() -> Vec<String> {
   let p = chromium_flags_path();
   if let Ok(s) = std::fs::read_to_string(&p) {
-    if let Ok(v) = serde_saphyr::from_str::<YmlFlags>(&s) {
-      let filtered: Vec<String> = v
-        .flags
-        .into_iter()
-        .map(|f| f.trim().to_string())
-        .filter(|f| !f.is_empty())
-        .collect();
-      if !filtered.is_empty() {
-        return filtered;
-      }
+    if let Some(flags) = parse_flags_yml(&s) {
+      return flags;
     }
   }
-  LEAN_FLAGS.iter().map(|s| (*s).to_string()).collect()
+  parse_flags_yml(DEFAULT_FLAGS_YML).unwrap_or_default()
 }
 
 pub fn flags_to_arg_string(flags: &[String]) -> String {
@@ -119,13 +49,13 @@ pub fn is_network_service(cmd: &str) -> bool {
 mod tests {
   use super::*;
   #[test]
-  fn lean_flags_well_formed() {
-    assert!(!LEAN_FLAGS.is_empty());
-    for f in LEAN_FLAGS {
+  fn default_flags_well_formed() {
+    let owned = parse_flags_yml(DEFAULT_FLAGS_YML).expect("embedded chromium_flags.yml.example");
+    assert!(!owned.is_empty());
+    for f in &owned {
       assert!(!f.trim().is_empty(), "empty flag");
       assert!(f.starts_with("--"), "flag must start with --: {f}");
     }
-    let owned: Vec<String> = LEAN_FLAGS.iter().map(|s| (*s).to_string()).collect();
     let joined = flags_to_arg_string(&owned);
     assert!(!joined.contains("  "));
     assert!(joined.starts_with("--"));
