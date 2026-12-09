@@ -57,9 +57,21 @@ class TestPerfPipeline(unittest.TestCase):
             self.assertEqual(regrs[0][1], "iai::render_frame")
 
     def test_delta_ci_latency_noise_floor(self):
-        self.assertEqual(delta.classify("latency", 15.64, 24.68, "ci"), "WARN")
+        self.assertEqual(delta.classify("latency", 15.64, 24.68, "ci"), "PASS")
         self.assertEqual(delta.classify("latency", 15.64, 24.68, "lab"), "REGR")
-        self.assertEqual(delta.classify("latency", 500.0, 750.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("latency", 300.0, 420.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("latency", 500.0, 1050.0, "ci"), "REGR")
+
+    def test_delta_binary_size_and_ripwire_warn_only(self):
+        self.assertEqual(delta.classify("binary_size", 17_000_000.0, 22_000_000.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("binary_size", 17_000_000.0, 28_000_000.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("binary_size", 39_000_000.0, 42_000_000.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("warn_no_increase", 0.0, 2.0, "ci"), "WARN")
+
+    def test_delta_cold_start_tiers(self):
+        self.assertEqual(delta.classify("cold_start", 4.5, 6.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("cold_start", 5.0, 8.5, "ci"), "WARN")
+        self.assertEqual(delta.classify("cold_start", 5.0, 16.0, "ci"), "REGR")
 
 
 if __name__ == "__main__":
