@@ -28,7 +28,7 @@ clap_complete = "4.6.12"
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }
 image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
 rustfft = "6.4.1"
-wasapi = "0.27.0"
+wasapi = "0.28.0"
 win-gsmtc = "0.1"
 libpulse-binding = "2.30.1"
 libpulse-simple-binding = "2.29.0"
@@ -60,6 +60,10 @@ pkg-fmt = "zip"
 [profile.release]
 lto = "thin"
 strip = true
+
+[profile.bench]
+debug = true
+strip = false
 
 [profile.fast]
 inherits = "release"
@@ -94,7 +98,7 @@ rspotify-model = { path = "vendor/rspotify-model" }
 
 [dev-dependencies]
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
-iai-callgrind = "0.16.1"
+iai-callgrind = "0.16.2"
 rustfft.workspace = true
 tokio-tungstenite.workspace = true
 
