@@ -1,0 +1,92 @@
+name: Mutation Testing (cargo-mutants)
+
+on:
+  pull_request:
+    paths:
+      - 'crates/sptune-core/src/playlist_cache.rs'
+      - 'crates/sptune-core/src/library_cache.rs'
+      - 'crates/sptune-core/src/lcg.rs'
+      - 'crates/sptune-core/src/soloist_ws.rs'
+      - 'crates/sptune-core/src/user_config.rs'
+      - 'crates/sptune-core/src/visualizer.rs'
+      - 'crates/sptune-core/src/event/events.rs'
+      - 'crates/sptune-core/src/backend/embed.rs'
+      - 'crates/sptune-core/src/backend/catalog.rs'
+      - 'crates/sptune-core/src/backend/playlists.rs'
+      - 'src/cli/backup.rs'
+      - '.config/mutants.toml'
+  schedule:
+    - cron: '0 4 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  mutants-pr:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # cargo-mutants
+      - name: Install audio headers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev
+      - name: Run diff-scoped pure-logic mutation tests
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          git diff "origin/${BASE_REF}...HEAD" > pr.diff
+          count="$(cargo mutants -p sptune-core --list --in-diff pr.diff | wc -l)"
+          echo "Mutants in PR diff: $count"
+          if [ "$count" -eq 0 ]; then
+            echo "No mutants in pure-logic PR diff; skipping."
+            exit 0
+          fi
+          shard_args=()
+          if [ "$count" -gt 150 ]; then
+            echo "::warning::PR diff has $count mutants (>150); running shard 1/4 on PR and full sweep on weekly schedule."
+            shard_args=(--shard 1/4)
+          fi
+          cargo mutants -p sptune-core --jobs 2 --timeout 45 --baseline=skip --in-diff pr.diff "${shard_args[@]}" -- --lib
+      - name: Upload mutants output
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cargo-mutants-pr-out
+          path: mutants.out/
+          if-no-files-found: ignore
+
+  mutants-sweep:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ['1/4', '2/4', '3/4', '4/4']
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # cargo-mutants
+      - name: Install audio headers
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev
+      - name: Run sharded pure-logic mutation sweep
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: cargo mutants -p sptune-core --jobs 2 --timeout 45 --baseline=skip --shard "$SHARD" -- --lib
+      - name: Upload mutants output
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: cargo-mutants-sweep-${{ strategy.job-index }}
+          path: mutants.out/
+          if-no-files-found: ignore

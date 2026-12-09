@@ -7,6 +7,9 @@ members = [
 ]
 resolver = "2"
 
+[workspace.package]
+version = "3.1.1"
+
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.154"
@@ -42,7 +45,7 @@ name = "sptune"
 description = "A terminal user interface for Spotify"
 keywords = ["spotify", "tui", "cli", "terminal"]
 categories = ["command-line-utilities"]
-version = "3.1.1"
+version.workspace = true
 authors = ["Proxy Works"]
 edition = "2021"
 license = "MIT"

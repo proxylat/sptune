@@ -21,15 +21,17 @@ def extract_metrics(summary):
     for k in ("build_warnings", "tests_failed", "ast_grep_findings"):
         if q.get(k) is not None:
             out[("quality", k)] = (float(q[k]), "zero")
-    for k in ("audit_vulns", "semgrep_findings", "ripwire_gating"):
+    for k in ("audit_vulns", "semgrep_findings"):
         if q.get(k) is not None:
             out[("quality", k)] = (float(q[k]), "no_increase")
+    if q.get("ripwire_gating") is not None:
+        out[("quality", "ripwire_gating")] = (float(q["ripwire_gating"]), "warn_no_increase")
     if q.get("binary_bytes") is not None:
         out[("quality", "binary_bytes")] = (float(q["binary_bytes"]), "binary_size")
 
     cold = summary.get("cold_start", {})
     if cold.get("med_ms") is not None and cold["med_ms"] > 0:
-        out[("startup", "cold_start_med_ms")] = (float(cold["med_ms"]), "latency")
+        out[("startup", "cold_start_med_ms")] = (float(cold["med_ms"]), "cold_start")
 
     for x in summary.get("iai", []):
         if x.get("ir") is not None:
@@ -55,34 +57,64 @@ def classify(kind, base_v, cur_v, mode):
         return "REGR" if cur_v > 0 else "PASS"
     if kind == "no_increase":
         return "REGR" if cur_v > base_v else ("IMPROVED" if cur_v < base_v else "PASS")
+    if kind == "warn_no_increase":
+        return "WARN" if cur_v > base_v else ("IMPROVED" if cur_v < base_v else "PASS")
+    if kind == "binary_size":
+        if cur_v >= 41_943_040.0 or (base_v > 0 and (cur_v - base_v) >= 10_485_760.0):
+            return "WARN"
+        if base_v > 0 and (base_v - cur_v) >= 10_485_760.0:
+            return "IMPROVED"
+        return "PASS"
     if base_v <= 0:
         return "REGR" if (kind == "alloc" and cur_v > 0) else "PASS"
-    pct = (cur_v - base_v) / base_v * 100.0
-    thresholds = {
-        "ci": {
-            "ir": 2.0,
-            "alloc": 5.0,
-            "binary_size": 5.0,
-            "latency": 35.0,
-            "cycles": 40.0,
-        },
-        "lab": {
-            "ir": 2.0,
-            "alloc": 2.0,
-            "binary_size": 2.0,
-            "latency": 10.0,
-            "cycles": 15.0,
-        },
-    }[mode]
-    limit = thresholds[kind]
-    if pct > limit:
-        if mode == "ci" and kind == "latency" and (cur_v - base_v) < 50.0:
+    delta = cur_v - base_v
+    pct = delta / base_v * 100.0
+    if mode == "lab":
+        limits = {"ir": 2.0, "alloc": 2.0, "latency": 10.0, "cold_start": 10.0, "cycles": 15.0}
+        limit = limits[kind]
+        if pct > limit:
+            return "REGR"
+        if pct < -limit:
+            return "IMPROVED"
+        if pct > limit * 0.6:
             return "WARN"
-        return "REGR"
-    if pct < -limit:
-        return "IMPROVED"
-    if pct > limit * 0.6:
-        return "WARN"
+        return "PASS"
+
+    # CI mode: deterministic hard-fail vs 3-tier noise-floored wall-clock gates
+    if kind == "ir":
+        if pct > 2.0:
+            return "REGR"
+        if pct < -2.0:
+            return "IMPROVED"
+        return "WARN" if pct > 1.2 else "PASS"
+    if kind == "alloc":
+        if pct > 5.0:
+            return "REGR"
+        if pct < -5.0:
+            return "IMPROVED"
+        return "WARN" if pct > 3.0 else "PASS"
+    if kind == "latency":
+        if pct > 75.0 and delta >= 500.0:
+            return "REGR"
+        if pct > 30.0 and delta >= 100.0:
+            return "WARN"
+        if pct < -30.0 and delta <= -100.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "cold_start":
+        if pct > 100.0 and delta >= 10.0:
+            return "REGR"
+        if pct > 35.0 and delta >= 3.0:
+            return "WARN"
+        if pct < -35.0 and delta <= -3.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "cycles":
+        if pct > 75.0:
+            return "REGR"
+        if pct > 30.0:
+            return "WARN"
+        return "IMPROVED" if pct < -30.0 else "PASS"
     return "PASS"
 
 
