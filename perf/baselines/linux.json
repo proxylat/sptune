@@ -24,19 +24,74 @@
   },
   "iai": [
     {
+      "name": "iai::cache_reads::library_get_typed n100",
+      "ir": 53316,
+      "est_cycles": 75385
+    },
+    {
+      "name": "iai::cache_reads::library_get_typed n2000",
+      "ir": 1062447,
+      "est_cycles": 1508392
+    },
+    {
+      "name": "iai::cache_reads::playlist_lookup n585",
+      "ir": 2139343,
+      "est_cycles": 3152509
+    },
+    {
+      "name": "iai::cache_reads::playlist_lookup n10000",
+      "ir": 35676809,
+      "est_cycles": 63156073
+    },
+    {
+      "name": "iai::cache_reads::playlist_is_polluted n585",
+      "ir": 3218533,
+      "est_cycles": 4646087
+    },
+    {
+      "name": "iai::cache_reads::playlist_is_polluted n10000",
+      "ir": 53757425,
+      "est_cycles": 88854120
+    },
+    {
       "name": "iai::cache_reads::playlist_item_uri_one",
-      "ir": 0,
-      "est_cycles": 0
+      "ir": 57648,
+      "est_cycles": 121624
     },
     {
       "name": "iai::cache_reads::lcg_rand_idx",
-      "ir": 0,
-      "est_cycles": 0
+      "ir": 148,
+      "est_cycles": 728
+    },
+    {
+      "name": "iai::config_loads::config_load_keybindings keys",
+      "ir": 5333,
+      "est_cycles": 13501
+    },
+    {
+      "name": "iai::config_loads::config_load_theme theme",
+      "ir": 4813,
+      "est_cycles": 11876
+    },
+    {
+      "name": "iai::config_loads::config_load_behavior behavior",
+      "ir": 3892,
+      "est_cycles": 8789
     },
     {
       "name": "iai::config_loads::config_theme_presets",
-      "ir": 0,
-      "est_cycles": 0
+      "ir": 44,
+      "est_cycles": 519
+    },
+    {
+      "name": "iai::render::render_frame empty",
+      "ir": 3520775,
+      "est_cycles": 5955713
+    },
+    {
+      "name": "iai::render::render_frame tracks585",
+      "ir": 4999154,
+      "est_cycles": 8154527
     }
   ],
   "alloc_metrics": [
