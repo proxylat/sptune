@@ -4,5 +4,6 @@ severity: error
 message: "Remove leftover dbg!(...) macro from production code."
 files:
   - "src/**/*.rs"
+  - "crates/**/*.rs"
 rule:
   pattern: "dbg!($$$)"

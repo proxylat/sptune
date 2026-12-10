@@ -1,0 +1,11 @@
+id: no-dbg-macro
+valid:
+  - |
+    fn log_val(x: i32) -> i32 {
+        x + 1
+    }
+invalid:
+  - |
+    fn log_val(x: i32) -> i32 {
+        dbg!(x)
+    }

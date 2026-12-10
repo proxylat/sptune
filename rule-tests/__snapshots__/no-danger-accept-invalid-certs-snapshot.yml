@@ -1,0 +1,10 @@
+id: no-danger-accept-invalid-certs
+snapshots:
+  "let client = reqwest::Client::builder()\n    .danger_accept_invalid_certs(true)\n    .build();\n":
+    labels:
+    - source: |-
+        reqwest::Client::builder()
+            .danger_accept_invalid_certs(true)
+      style: primary
+      start: 13
+      end: 78

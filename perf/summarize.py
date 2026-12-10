@@ -182,7 +182,7 @@ def summarize(out_dir, criterion_dir=None):
 
     summary = {
         "schema": "sptune.perf-summary/v1",
-        "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "timestamp_utc": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "host": {
             "os": platform.system().lower(),
             **meta,

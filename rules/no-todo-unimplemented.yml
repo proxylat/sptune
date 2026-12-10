@@ -4,6 +4,7 @@ severity: error
 message: "Do not leave todo!() or unimplemented!() panics in src/."
 files:
   - "src/**/*.rs"
+  - "crates/**/*.rs"
 rule:
   any:
     - pattern: "todo!($$$)"
