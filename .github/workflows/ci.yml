@@ -22,7 +22,7 @@ jobs:
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: RUSTFLAGS="-D warnings" cargo test --workspace --locked
+      - run: cargo test --workspace --locked
       - run: cargo bench --no-run --locked
       - run: python3 -m unittest discover -s perf/tests -v
 
@@ -36,8 +36,6 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo test --workspace --locked
-        env:
-          RUSTFLAGS: "-D warnings"
 
   macos-check:
     runs-on: macos-latest
@@ -48,20 +46,28 @@ jobs:
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo clippy --workspace --all-targets -- -D warnings
-      - run: RUSTFLAGS="-D warnings" cargo test --workspace --locked
+      - run: cargo test --workspace --locked
 
   security-static:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.npm
+          key: npm-ast-grep-0.51.0-${{ runner.os }}
       - name: ast-grep banked rules
         run: |
-          npm install -g @ast-grep/cli@0.45.0
-          ast-grep scan
+          npm install -g @ast-grep/cli@0.51.0
+          ast-grep scan && ast-grep test
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/pipx
+          key: pipx-semgrep-1.188.0-${{ runner.os }}
       - name: semgrep r/rust
         run: |
-          pipx install 'semgrep==1.177.0'
+          pipx install 'semgrep==1.188.0'
           semgrep --config r/rust \
             --exclude-rule rust.lang.security.temp-dir.temp-dir \
             --exclude-rule rust.lang.security.unsafe-usage.unsafe-usage \
@@ -69,7 +75,16 @@ jobs:
             --exclude-rule rust.lang.security.args.args \
             --exclude-rule rust.actix.command-injection.rust-actix-command-injection.rust-actix-command-injection \
             --exclude-rule rust.actix.path-traversal.tainted-path.tainted-path \
-            --metrics off --error --json -o semgrep.json src/ crates/
+            --metrics off --disable-version-check --disable-nosem --error --json -o semgrep.json src/ crates/
+      - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
+        with:
+          tool: zizmor,pinact
+      - name: zizmor workflow audit
+        run: zizmor --no-progress --persona=pedantic --min-severity=medium --min-confidence=medium --strict-collection .
+      - name: pinact action pin verification
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: pinact run --fix=false --verify-comment
 
   iai-gate:
     # PR must not regress iai instruction count (Ir) > 2%.
@@ -146,7 +161,7 @@ jobs:
       - name: TruffleHog secret scan
         uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
-          extra_args: --only-verified
+          extra_args: --results=verified,unknown --fail-on-scan-errors --no-ignore-tag
       - name: OSV-Scanner dependency audit
         uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
 

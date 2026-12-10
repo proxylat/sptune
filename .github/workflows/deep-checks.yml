@@ -1,12 +1,21 @@
 name: Deep Checks (Supply Chain & Miri)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '**.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'deny.toml'
   pull_request:
     paths:
       - '**.rs'
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'deny.toml'
+  schedule:
+    - cron: '0 3 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -32,5 +41,5 @@ jobs:
           components: miri
       - name: Run Miri on sptune-core
         env:
-          MIRIFLAGS: "-Zmiri-disable-isolation"
+          MIRIFLAGS: "-Zmiri-disable-isolation -Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-retag-fields"
         run: cargo +nightly miri test -p sptune-core --lib

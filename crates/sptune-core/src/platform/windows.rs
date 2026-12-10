@@ -155,6 +155,7 @@ static SAVED_CONSOLE_MODE: std::sync::atomic::AtomicU32 =
 
 #[cfg(windows)]
 pub fn disable_quick_edit() {
+  // SAFETY: Calls Win32 console FFI with a valid STD_INPUT_HANDLE and stack-allocated `mode`.
   unsafe {
     let conin = ffi::GetStdHandle(ffi::STD_INPUT_HANDLE);
     if conin.is_null() {
@@ -180,6 +181,7 @@ pub fn restore_quick_edit() {
   if prev == u32::MAX {
     return;
   }
+  // SAFETY: Calls Win32 console FFI with a valid STD_INPUT_HANDLE and previously saved `mode`.
   unsafe {
     let conin = ffi::GetStdHandle(ffi::STD_INPUT_HANDLE);
     if !conin.is_null() {
@@ -198,6 +200,7 @@ pub fn trim_process(pid: u32, cmd: &str) {
   // EmptyWorkingSet requires PROCESS_QUERY_INFORMATION | PROCESS_SET_QUOTA
   // on the handle — the suspend handle (PROCESS_SUSPEND_RESUME) gets
   // rejected, which is why the working-set cleanup silently never ran.
+  // SAFETY: Dynamically resolves EmptyWorkingSet and invokes it on an owned handle opened with required rights.
   unsafe {
     let func = ffi::system_proc("psapi.dll", "EmptyWorkingSet")
       .or_else(|| ffi::system_proc("kernel32.dll", "EmptyWorkingSet"));
@@ -232,6 +235,7 @@ pub fn trim_process(pid: u32, cmd: &str) {
 /// in-process, no shells, no WMI, no encoding pitfalls.
 #[cfg(windows)]
 fn process_snapshot() -> Vec<(u32, u32, String)> {
+  // SAFETY: Creates a Toolhelp32 snapshot, iterates with an initialized ProcessEntry32W, and closes the handle.
   unsafe {
     let snapshot = ffi::CreateToolhelp32Snapshot(ffi::TH32CS_SNAPPROCESS, 0);
     if snapshot.is_null() || snapshot as isize == -1 {
@@ -263,6 +267,7 @@ fn process_snapshot() -> Vec<(u32, u32, String)> {
 #[cfg(windows)]
 fn cmdline_of_pid(pid: u32) -> Option<String> {
   use std::ffi::c_void;
+  // SAFETY: Opens the target process handle, queries PBI via NtQueryInformationProcess, reads bounded PEB memory, and closes the handle.
   unsafe {
     let handle = ffi::OpenProcess(
       ffi::PROCESS_QUERY_INFORMATION | ffi::PROCESS_VM_READ,
@@ -362,6 +367,7 @@ pub fn descendants_of(root: u32) -> Vec<(u32, String)> {
 // Manual suspend (no trim): NtSuspendProcess only, so Resume restores the prior state.
 #[cfg(windows)]
 pub fn suspend_only(pid: u32) {
+  // SAFETY: Resolves NtSuspendProcess from ntdll.dll and invokes it on an owned process handle.
   unsafe {
     if let Some(nt_suspend) = ffi::system_proc("ntdll.dll", "NtSuspendProcess") {
       // NTSTATUS 0 = success; OpenProcess failure surfaces as None here and
@@ -387,6 +393,7 @@ pub fn suspend_only(pid: u32) {
 #[cfg(windows)]
 pub fn resume_children_of(root: u32) {
   let mut ffi_ok = true;
+  // SAFETY: Resolves NtResumeProcess from ntdll.dll and invokes it on owned descendant process handles.
   unsafe {
     if let Some(nt_resume) = ffi::system_proc("ntdll.dll", "NtResumeProcess") {
       for (pid, _) in descendants_of(root) {
@@ -412,6 +419,7 @@ pub fn resume_children_of(root: u32) {
 // TerminateProcess works on suspended processes — no resume needed.
 #[cfg(windows)]
 pub fn kill_process(pid: u32) {
+  // SAFETY: Opens the process with PROCESS_TERMINATE and terminates it via Win32 TerminateProcess.
   unsafe {
     ffi::with_process_access(pid, ffi::PROCESS_TERMINATE, |h| {
       ffi::TerminateProcess(h, 1);
@@ -423,6 +431,7 @@ pub fn kill_process(pid: u32) {
 /// immediately. Used for the soloist shutdown prompt.
 #[cfg(windows)]
 pub fn process_alive(pid: u32) -> bool {
+  // SAFETY: Probes process existence with OpenProcess and immediately closes non-null handles.
   unsafe {
     let handle = ffi::OpenProcess(ffi::PROCESS_QUERY_INFORMATION, 0, pid);
     if handle.is_null() {

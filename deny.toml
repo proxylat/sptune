@@ -25,8 +25,9 @@ allow = [
 [bans]
 # Transitive crates (windows-sys, base64) pull multiple versions upstream.
 multiple-versions = "allow"
-# Workspace path deps without publish = false trigger wildcard checks.
-wildcards = "allow"
+# Workspace path deps use allow-wildcard-paths instead of wildcard versions.
+wildcards = "deny"
+allow-wildcard-paths = true
 
 [sources]
 unknown-registry = "deny"

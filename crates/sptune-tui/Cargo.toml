@@ -3,6 +3,10 @@ name = "sptune-tui"
 version.workspace = true
 edition = "2021"
 license = "MIT"
+publish = false
+
+[lints]
+workspace = true
 
 [dependencies]
 sptune-core.workspace = true
