@@ -84,6 +84,12 @@ impl UiState {
   }
 }
 
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct NowPlayingAlbumMeta {
+  pub album_id: String,
+  pub copyrights: Vec<String>,
+}
+
 pub(super) fn artist_key(track: &FullTrack) -> String {
   track
     .artists
