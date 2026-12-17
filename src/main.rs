@@ -843,15 +843,18 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
           needs_redraw = true;
         }
         event::Event::Focus(focused) => {
-          terminal_focused = focused;
-          events.set_unfocused(!focused);
+          let pause = app.user_config.behavior.pause_on_unfocus;
+          terminal_focused = focused || !pause;
+          events.set_unfocused(!terminal_focused);
           if focused {
             app.on_focus_gained();
             needs_redraw = true;
-          } else {
+          } else if pause {
             app.terminal_focused = false;
             events.set_fast_tick(false);
             app.visualizer.stop();
+          } else {
+            app.terminal_focused = true;
           }
         }
         event::Event::Tick => {

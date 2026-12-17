@@ -17,7 +17,7 @@ pub const VOLUME_LABEL_LEN: u16 = 2;
 pub const VOLUME_BAR_LEN: u16 = 17;
 pub const PROGRESS_BAR_LEN: u16 = 70;
 pub const PLAYBAR_TIME_LEN: u16 = 6;
-pub const SETTINGS_ROW_COUNT: u16 = 43;
+pub const SETTINGS_ROW_COUNT: u16 = 46;
 
 pub use crate::app::REFRESH_GLYPH;
 // Placeholder in the in-playlist search box.
@@ -1115,6 +1115,9 @@ mod tests {
       enable_remove_from_playlist: false,
       max_display_length: 0,
       enable_animations: false,
+      pause_on_unfocus: true,
+      enable_lyrics: false,
+      enable_external_metadata: false,
       playback_poll_secs: 5,
       lastfm_api_key: None,
       experimental_playlist_covers: false,
