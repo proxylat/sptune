@@ -718,6 +718,56 @@ impl<'a> Network<'a> {
     app.mark_dirty();
   }
 
+  pub(super) async fn get_now_playing_album_meta(&mut self, album_id: String) {
+    {
+      let app = self.app.lock().await;
+      if app
+        .now_playing_album_meta
+        .as_ref()
+        .is_some_and(|m| m.album_id == album_id)
+      {
+        return;
+      }
+    }
+    let Ok(parsed) = AlbumId::from_id_or_uri(&album_id) else {
+      return;
+    };
+    let Ok(album) = self.spotify.album(parsed, Some(Market::FromToken)).await else {
+      return;
+    };
+    let copyrights = album
+      .copyrights
+      .into_iter()
+      .filter_map(|c| {
+        let text = c.text.trim();
+        if text.is_empty() {
+          return None;
+        }
+        let has_prefix = text.starts_with('℗')
+          || text.starts_with('©')
+          || text.starts_with("(P)")
+          || text.starts_with("(C)")
+          || text.starts_with("(p)")
+          || text.starts_with("(c)");
+        if has_prefix {
+          Some(text.to_string())
+        } else {
+          let sym = match c._type {
+            rspotify::model::CopyrightType::Performance => "℗",
+            rspotify::model::CopyrightType::Copyright => "©",
+          };
+          Some(format!("{sym} {text}"))
+        }
+      })
+      .collect();
+    let mut app = self.app.lock().await;
+    app.now_playing_album_meta = Some(crate::app::NowPlayingAlbumMeta {
+      album_id,
+      copyrights,
+    });
+    app.mark_dirty();
+  }
+
   pub(super) async fn get_album(&mut self, album_id: String) {
     match self
       .spotify

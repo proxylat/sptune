@@ -466,6 +466,7 @@ async fn handle_playback_state(
     } else {
       guard.lyrics = None;
       guard.track_credits = None;
+      guard.now_playing_album_meta = None;
       guard.queue_next = None;
       guard.prepare_cover_art()
     }
