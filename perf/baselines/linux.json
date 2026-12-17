@@ -1,6 +1,6 @@
 {
   "schema": "sptune.perf-summary/v1",
-  "timestamp_utc": "2026-12-09T21:00:23Z",
+  "timestamp_utc": "2026-12-11T14:56:10Z",
   "host": {
     "os": "linux"
   },
@@ -11,72 +11,72 @@
     "semgrep_findings": null,
     "audit_vulns": null,
     "ripwire_gating": null,
-    "binary_bytes": 17550560
+    "binary_bytes": 17551808
   },
   "cold_start": {
     "cmd": "sptune --version",
     "runs": 15,
-    "min_ms": 4.657,
-    "med_ms": 4.942,
-    "avg_ms": 5.072,
-    "max_ms": 6.421,
-    "stddev_ms": 0.465
+    "min_ms": 4.303,
+    "med_ms": 4.837,
+    "avg_ms": 4.985,
+    "max_ms": 6.445,
+    "stddev_ms": 0.543
   },
   "iai": [
     {
       "name": "iai::cache_reads::library_get_typed n100",
       "ir": 53316,
-      "est_cycles": 75415
+      "est_cycles": 75419
     },
     {
       "name": "iai::cache_reads::library_get_typed n2000",
       "ir": 1062447,
-      "est_cycles": 1508418
+      "est_cycles": 1508422
     },
     {
       "name": "iai::cache_reads::playlist_lookup n585",
-      "ir": 2139343,
-      "est_cycles": 3152719
+      "ir": 2139345,
+      "est_cycles": 3152687
     },
     {
       "name": "iai::cache_reads::playlist_lookup n10000",
-      "ir": 35676809,
-      "est_cycles": 63153399
+      "ir": 35676811,
+      "est_cycles": 63153367
     },
     {
       "name": "iai::cache_reads::playlist_is_polluted n585",
-      "ir": 3217751,
-      "est_cycles": 4644842
+      "ir": 3217679,
+      "est_cycles": 4645126
     },
     {
       "name": "iai::cache_reads::playlist_is_polluted n10000",
-      "ir": 53755988,
-      "est_cycles": 88853017
+      "ir": 53752601,
+      "est_cycles": 88847544
     },
     {
       "name": "iai::cache_reads::playlist_item_uri_one",
-      "ir": 57636,
-      "est_cycles": 121604
+      "ir": 57648,
+      "est_cycles": 121870
     },
     {
       "name": "iai::cache_reads::lcg_rand_idx",
       "ir": 148,
-      "est_cycles": 728
+      "est_cycles": 694
     },
     {
       "name": "iai::config_loads::config_load_keybindings keys",
-      "ir": 5321,
-      "est_cycles": 13481
+      "ir": 5347,
+      "est_cycles": 13585
     },
     {
       "name": "iai::config_loads::config_load_theme theme",
-      "ir": 4804,
-      "est_cycles": 12075
+      "ir": 4818,
+      "est_cycles": 11977
     },
     {
       "name": "iai::config_loads::config_load_behavior behavior",
-      "ir": 3880,
-      "est_cycles": 8751
+      "ir": 3909,
+      "est_cycles": 8813
     },
     {
       "name": "iai::config_loads::config_theme_presets",
@@ -85,13 +85,13 @@
     },
     {
       "name": "iai::render::render_frame empty",
-      "ir": 3520775,
-      "est_cycles": 5955601
+      "ir": 3520777,
+      "est_cycles": 5955869
     },
     {
       "name": "iai::render::render_frame tracks585",
       "ir": 4999154,
-      "est_cycles": 8154237
+      "est_cycles": 8154729
     }
   ],
   "alloc_metrics": [
@@ -119,210 +119,223 @@
   "criterion": [
     {
       "name": "audio/fft_2048_24bins",
-      "med_ns": 9263.68,
-      "mean_ns": 9273.9,
-      "stddev_ns": 45.24
+      "med_ns": 9337.3,
+      "mean_ns": 9337.52,
+      "stddev_ns": 93.2
     },
     {
       "name": "audio/viz_physics_tick",
-      "med_ns": 569.88,
-      "mean_ns": 571.95,
-      "stddev_ns": 7.82
+      "med_ns": 572.13,
+      "mean_ns": 573.97,
+      "stddev_ns": 3.95
     },
     {
       "name": "frame/empty",
-      "med_ns": 479904.85,
-      "mean_ns": 479854.44,
-      "stddev_ns": 4753.86
+      "med_ns": 474635.86,
+      "mean_ns": 476300.39,
+      "stddev_ns": 4186.69
     },
     {
       "name": "frame/track_table/2000",
-      "med_ns": 554335.09,
-      "mean_ns": 553219.74,
-      "stddev_ns": 3196.2
+      "med_ns": 574282.21,
+      "mean_ns": 579735.03,
+      "stddev_ns": 21941.64
     },
     {
       "name": "frame/track_table/585",
-      "med_ns": 551088.07,
-      "mean_ns": 550325.42,
-      "stddev_ns": 2779.39
+      "med_ns": 561493.81,
+      "mean_ns": 566782.14,
+      "stddev_ns": 13188.45
     },
     {
       "name": "latency/input_to_frame_scroll",
-      "med_ns": 382118.0,
-      "mean_ns": 382308.88,
-      "stddev_ns": 927.16
+      "med_ns": 386043.94,
+      "mean_ns": 387693.91,
+      "stddev_ns": 3245.97
     },
     {
       "name": "latency/input_to_frame_seek",
-      "med_ns": 383063.78,
-      "mean_ns": 382695.25,
-      "stddev_ns": 1744.25
+      "med_ns": 381789.41,
+      "mean_ns": 382398.4,
+      "stddev_ns": 2423.64
     },
     {
       "name": "latency/ttfd_cold",
-      "med_ns": 498078.13,
-      "mean_ns": 497054.16,
-      "stddev_ns": 3889.09
+      "med_ns": 497427.16,
+      "mean_ns": 498141.6,
+      "stddev_ns": 2642.42
     },
     {
       "name": "latency/ttfd_warm_585",
-      "med_ns": 875836.54,
-      "mean_ns": 876286.73,
-      "stddev_ns": 6774.72
+      "med_ns": 912002.4,
+      "mean_ns": 918764.45,
+      "stddev_ns": 19702.66
     },
     {
       "name": "library_append/100",
-      "med_ns": 23358512.96,
-      "mean_ns": 24525821.94,
-      "stddev_ns": 3825712.21
+      "med_ns": 23735423.15,
+      "mean_ns": 25057869.57,
+      "stddev_ns": 4963084.29
     },
     {
       "name": "library_append/2000",
-      "med_ns": 35192621.73,
-      "mean_ns": 40231209.89,
-      "stddev_ns": 9610546.03
+      "med_ns": 34697407.37,
+      "mean_ns": 34701518.37,
+      "stddev_ns": 1170769.56
     },
     {
       "name": "library_get_typed/10000",
-      "med_ns": 635617.48,
-      "mean_ns": 638071.38,
-      "stddev_ns": 4956.22
+      "med_ns": 643064.12,
+      "mean_ns": 643624.18,
+      "stddev_ns": 1303.1
     },
     {
       "name": "library_get_typed/585",
-      "med_ns": 37993.94,
-      "mean_ns": 37987.27,
-      "stddev_ns": 159.95
+      "med_ns": 37158.84,
+      "mean_ns": 38654.61,
+      "stddev_ns": 4749.1
     },
     {
       "name": "library_put/100",
-      "med_ns": 74348.81,
-      "mean_ns": 74534.63,
-      "stddev_ns": 846.84
+      "med_ns": 80383.18,
+      "mean_ns": 81317.35,
+      "stddev_ns": 2885.55
     },
     {
       "name": "library_put/2000",
-      "med_ns": 473081.3,
-      "mean_ns": 479841.19,
-      "stddev_ns": 19379.72
+      "med_ns": 494404.48,
+      "mean_ns": 493267.87,
+      "stddev_ns": 5019.76
     },
     {
       "name": "load_behaviorconfig",
-      "med_ns": 230.54,
-      "mean_ns": 232.25,
-      "stddev_ns": 4.37
+      "med_ns": 244.54,
+      "mean_ns": 248.3,
+      "stddev_ns": 9.12
     },
     {
       "name": "load_keybindings",
-      "med_ns": 541.73,
-      "mean_ns": 539.78,
-      "stddev_ns": 9.9
+      "med_ns": 558.2,
+      "mean_ns": 558.98,
+      "stddev_ns": 6.83
     },
     {
       "name": "load_theme",
-      "med_ns": 452.38,
-      "mean_ns": 457.73,
-      "stddev_ns": 17.66
+      "med_ns": 464.4,
+      "mean_ns": 468.96,
+      "stddev_ns": 17.89
     },
     {
       "name": "network/http_keepalive_json",
-      "med_ns": 43446.43,
-      "mean_ns": 43861.02,
-      "stddev_ns": 986.7
+      "med_ns": 43116.41,
+      "mean_ns": 43032.37,
+      "stddev_ns": 523.85
     },
     {
       "name": "network/soloist_ws_rtt",
-      "med_ns": 26616.57,
-      "mean_ns": 26724.49,
-      "stddev_ns": 538.12
+      "med_ns": 27228.63,
+      "mean_ns": 27258.31,
+      "stddev_ns": 445.67
     },
     {
       "name": "playlist_is_polluted/10000",
-      "med_ns": 3187976.02,
-      "mean_ns": 3224577.76,
-      "stddev_ns": 261025.55
+      "med_ns": 3655105.27,
+      "mean_ns": 3633353.9,
+      "stddev_ns": 112453.83
     },
     {
       "name": "playlist_is_polluted/585",
-      "med_ns": 154947.82,
-      "mean_ns": 156020.64,
-      "stddev_ns": 1957.8
+      "med_ns": 164606.63,
+      "mean_ns": 164655.14,
+      "stddev_ns": 1174.77
     },
     {
       "name": "playlist_item_uri",
-      "med_ns": 136.04,
-      "mean_ns": 136.1,
-      "stddev_ns": 0.5
+      "med_ns": 138.03,
+      "mean_ns": 138.93,
+      "stddev_ns": 3.07
     },
     {
       "name": "playlist_lookup/10000",
-      "med_ns": 22.57,
-      "mean_ns": 22.6,
-      "stddev_ns": 0.14
+      "med_ns": 22.73,
+      "mean_ns": 22.92,
+      "stddev_ns": 0.59
     },
     {
       "name": "playlist_lookup/585",
-      "med_ns": 22.73,
-      "mean_ns": 24.27,
-      "stddev_ns": 2.65
+      "med_ns": 22.61,
+      "mean_ns": 22.65,
+      "stddev_ns": 0.13
     },
     {
       "name": "playlist_remove_item/100",
-      "med_ns": 314242.41,
-      "mean_ns": 314818.41,
-      "stddev_ns": 3620.83
+      "med_ns": 331426.34,
+      "mean_ns": 332952.4,
+      "stddev_ns": 16561.91
     },
     {
       "name": "playlist_remove_item/585",
-      "med_ns": 1794804.29,
-      "mean_ns": 1776166.64,
-      "stddev_ns": 52915.94
+      "med_ns": 1890149.44,
+      "mean_ns": 1875824.71,
+      "stddev_ns": 32021.55
     },
     {
       "name": "playlist_update/100",
-      "med_ns": 1591479.98,
-      "mean_ns": 1652238.64,
-      "stddev_ns": 177407.03
+      "med_ns": 1567629.57,
+      "mean_ns": 1627506.43,
+      "stddev_ns": 126074.95
     },
     {
       "name": "playlist_update/585",
-      "med_ns": 9080471.38,
-      "mean_ns": 9383256.78,
-      "stddev_ns": 1271624.91
+      "med_ns": 8685984.38,
+      "mean_ns": 8675333.76,
+      "stddev_ns": 140009.04
     },
     {
       "name": "progress_label",
-      "med_ns": 448.24,
-      "mean_ns": 449.98,
-      "stddev_ns": 6.2
+      "med_ns": 435.24,
+      "mean_ns": 436.11,
+      "stddev_ns": 3.32
     },
     {
       "name": "theme_presets",
-      "med_ns": 18.12,
-      "mean_ns": 18.18,
-      "stddev_ns": 0.14
+      "med_ns": 18.21,
+      "mean_ns": 18.27,
+      "stddev_ns": 0.17
     },
     {
       "name": "tick/tick_fetching",
-      "med_ns": 61.51,
-      "mean_ns": 61.5,
-      "stddev_ns": 0.09
+      "med_ns": 61.94,
+      "mean_ns": 61.97,
+      "stddev_ns": 0.2
     },
     {
       "name": "tick/tick_idle_paused",
-      "med_ns": 62.39,
-      "mean_ns": 62.92,
-      "stddev_ns": 0.83
+      "med_ns": 62.53,
+      "mean_ns": 62.64,
+      "stddev_ns": 0.25
     },
     {
       "name": "tick/tick_seek_pending",
-      "med_ns": 61.72,
-      "mean_ns": 61.83,
-      "stddev_ns": 0.27
+      "med_ns": 61.96,
+      "mean_ns": 62.09,
+      "stddev_ns": 0.41
     }
   ],
   "pmu": {},
+  "workloads": [
+    {
+      "name": "cold_version",
+      "private_mb": 0.03,
+      "working_set_mb": 0.08,
+      "cpu_pct": 0.0
+    },
+    {
+      "name": "loopback_api_5x",
+      "wire_bytes": 950,
+      "tcp_bytes": 315
+    }
+  ],
   "net_probe": {},
   "audio_probe": {}
 }

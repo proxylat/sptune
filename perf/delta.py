@@ -49,6 +49,28 @@ def extract_metrics(summary):
     if pmu.get("cycles") is not None and pmu["cycles"] > 0:
         out[("pmu", "cycles")] = (float(pmu["cycles"]), "cycles")
 
+    for w in summary.get("workloads", []):
+        suite = f"workload:{w.get('name', '?')}"
+        if w.get("private_mb") is not None:
+            out[(suite, "private_mb")] = (float(w["private_mb"]), "memory")
+        if w.get("working_set_mb") is not None:
+            out[(suite, "working_set_mb")] = (float(w["working_set_mb"]), "working_set")
+        if w.get("cpu_pct") is not None:
+            out[(suite, "cpu_pct")] = (float(w["cpu_pct"]), "cpu_pct")
+        if w.get("cycles_delta") is not None and w["cycles_delta"] > 0:
+            out[(suite, "cycles_delta")] = (float(w["cycles_delta"]), "cycles")
+        if w.get("wire_bytes") is not None and w["wire_bytes"] > 0:
+            out[(suite, "wire_bytes")] = (float(w["wire_bytes"]), "wire")
+        if w.get("tcp_bytes") is not None and w["tcp_bytes"] > 0:
+            out[(suite, "tcp_bytes")] = (float(w["tcp_bytes"]), "tcp_bytes")
+
+    audio = summary.get("audio_probe", {})
+    if audio.get("latency_ms") is not None and audio["latency_ms"] > 0:
+        out[("probe", "audio_latency_ms")] = (float(audio["latency_ms"]), "warn_pct")
+    net = summary.get("net_probe", {})
+    if net.get("ttfb_ms") is not None and net["ttfb_ms"] > 0:
+        out[("probe", "net_latency_ms")] = (float(net["ttfb_ms"]), "warn_pct")
+
     return out
 
 
@@ -60,7 +82,7 @@ def classify(kind, base_v, cur_v, mode):
     if kind == "warn_no_increase":
         return "WARN" if cur_v > base_v else ("IMPROVED" if cur_v < base_v else "PASS")
     if kind == "binary_size":
-        if cur_v >= 41_943_040.0 or (base_v > 0 and (cur_v - base_v) >= 10_485_760.0):
+        if cur_v >= 31_457_280.0 or (base_v > 0 and (cur_v - base_v) >= 10_485_760.0):
             return "WARN"
         if base_v > 0 and (base_v - cur_v) >= 10_485_760.0:
             return "IMPROVED"
@@ -70,7 +92,13 @@ def classify(kind, base_v, cur_v, mode):
     delta = cur_v - base_v
     pct = delta / base_v * 100.0
     if mode == "lab":
-        limits = {"ir": 2.0, "alloc": 2.0, "latency": 10.0, "cold_start": 10.0, "cycles": 15.0}
+        limits = {
+            "ir": 2.0, "alloc": 2.0, "latency": 10.0, "cold_start": 10.0,
+            "cycles": 15.0, "memory": 10.0, "working_set": 10.0,
+            "cpu_pct": 15.0, "wire": 2.0, "tcp_bytes": 10.0, "warn_pct": 30.0,
+        }
+        if kind == "warn_pct":
+            return "WARN" if pct > limits[kind] else ("IMPROVED" if pct < -limits[kind] else "PASS")
         limit = limits[kind]
         if pct > limit:
             return "REGR"
@@ -110,8 +138,40 @@ def classify(kind, base_v, cur_v, mode):
             return "IMPROVED"
         return "PASS"
     if kind == "cycles":
-        if pct > 75.0:
+        if pct > 55.0:
             return "REGR"
+        if pct > 30.0:
+            return "WARN"
+        return "IMPROVED" if pct < -30.0 else "PASS"
+    if kind in ("memory", "working_set"):
+        if pct > 75.0 and delta >= 30.0:
+            return "REGR"
+        if pct > 25.0 and delta >= 10.0:
+            return "WARN"
+        if pct < -25.0 and delta <= -10.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "cpu_pct":
+        if pct > 100.0 and delta >= 10.0:
+            return "REGR"
+        if pct > 30.0 and delta >= 3.0:
+            return "WARN"
+        if pct < -30.0 and delta <= -3.0:
+            return "IMPROVED"
+        return "PASS"
+    if kind == "wire":
+        if pct > 5.0:
+            return "REGR"
+        if pct < -5.0:
+            return "IMPROVED"
+        return "WARN" if pct > 3.0 else "PASS"
+    if kind == "tcp_bytes":
+        if pct > 25.0:
+            return "REGR"
+        if pct < -25.0:
+            return "IMPROVED"
+        return "WARN" if pct > 10.0 else "PASS"
+    if kind == "warn_pct":
         if pct > 30.0:
             return "WARN"
         return "IMPROVED" if pct < -30.0 else "PASS"

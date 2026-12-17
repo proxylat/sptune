@@ -140,7 +140,13 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
+          fetch-depth: 0
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           path: artifacts
@@ -149,9 +155,39 @@ jobs:
         run: |
           cd artifacts
           sha256sum * > SHA256SUMS.txt
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4
+        with:
+          subject-path: 'artifacts/*'
+      - name: Generate release notes
+        shell: bash
+        env:
+          REF_NAME: ${{ inputs.tag || github.ref_name }}
+        run: |
+          set -euo pipefail
+          PREV_TAG="$(git describe --tags --abbrev=0 "${REF_NAME}^" 2>/dev/null || true)"
+          if [ -n "$PREV_TAG" ]; then
+            echo "## Changes since ${PREV_TAG}" > release_notes.md
+            echo "" >> release_notes.md
+            git log "${PREV_TAG}..${REF_NAME}" --no-merges --pretty=format:"- %s (%h)" >> release_notes.md
+          else
+            echo "## Changes" > release_notes.md
+            echo "" >> release_notes.md
+            git log "${REF_NAME}" --no-merges --pretty=format:"- %s (%h)" >> release_notes.md
+          fi
+          {
+            echo ""
+            echo "## SHA256 Checksums"
+            echo ""
+            echo "| File | SHA256 |"
+            echo "|---|---|"
+            awk '{printf "| `%s` | `%s` |\n", $2, toupper($1)}' artifacts/SHA256SUMS.txt
+            echo ""
+          } >> release_notes.md
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
           tag_name: ${{ inputs.tag || github.ref_name }}
           files: artifacts/*
-          generate_release_notes: true
+          body_path: release_notes.md
+          generate_release_notes: false

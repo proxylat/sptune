@@ -174,6 +174,7 @@ def summarize(out_dir, criterion_dir=None):
     cold = load_json(out_path / "cold-start.json") or {}
     net = load_json(out_path / "net-probe.json") or {}
     audio = load_json(out_path / "audio-probe.json") or {}
+    workloads = load_json(out_path / "workloads.json") or []
 
     iai = parse_iai_log(out_path / "iai.log")
     allocs = parse_perf_metrics_log(out_path / "alloc.log")
@@ -193,6 +194,7 @@ def summarize(out_dir, criterion_dir=None):
         "alloc_metrics": allocs,
         "criterion": crit,
         "pmu": pmu,
+        "workloads": workloads,
         "net_probe": net,
         "audio_probe": audio,
     }
@@ -250,6 +252,19 @@ def summarize(out_dir, criterion_dir=None):
         p_rows = [[k, fmt_num(v, 0)] for k, v in sorted(pmu.items())]
         ascii_parts.append(render_table("Linux Hardware PMU (perf stat)", ["Counter", "Value"], p_rows, {1}))
         md_parts.append(render_gfm_table("Linux Hardware PMU (perf stat)", ["Counter", "Value"], p_rows, {1}))
+
+    if workloads:
+        w_rows = [[
+            w.get("name", "?"),
+            fmt_num(w.get("private_mb"), 2),
+            fmt_num(w.get("working_set_mb"), 2),
+            fmt_num(w.get("cpu_pct"), 2),
+            fmt_num(w.get("wire_bytes"), 0),
+            fmt_num(w.get("tcp_bytes"), 0),
+        ] for w in workloads]
+        hdr = ["Workload", "Private (MB)", "WS (MB)", "CPU (%)", "Wire (B)", "TCP (B)"]
+        ascii_parts.append(render_table("Process & Network Workloads", hdr, w_rows, {1, 2, 3, 4, 5}))
+        md_parts.append(render_gfm_table("Process & Network Workloads", hdr, w_rows, {1, 2, 3, 4, 5}))
 
     (out_path / "SUMMARY.md").write_text("\n".join(md_parts), encoding="utf-8")
     print("\n".join(ascii_parts))
