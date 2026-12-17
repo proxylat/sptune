@@ -301,7 +301,7 @@ impl<'a> Network<'a> {
     };
     let top_tracks_has_more = true;
     let cached_img = image_url.as_deref().and_then(crate::cover_art::load_cached);
-    let (meta_name, lastfm_key, meta_artist_id) = {
+    let (enable_ext, meta_name, lastfm_key, meta_artist_id) = {
       let mut app = self.app.lock().await;
       let is_following = Some(app.followed_artist_ids_set.contains(&artist_id));
       let cover_req = if cached_img.is_none() {
@@ -359,20 +359,33 @@ impl<'a> Network<'a> {
       if !track_ids.is_empty() {
         app.dispatch(IoEvent::CurrentUserSavedTracksContains(track_ids));
       }
-      (meta_name, lastfm_key, meta_artist_id)
+      let enable_ext = app.user_config.behavior.enable_external_metadata;
+      (enable_ext, meta_name, lastfm_key, meta_artist_id)
     };
-    let app_arc = Arc::clone(self.app);
+    if enable_ext {
+      Self::spawn_artist_meta(self.app, meta_name, lastfm_key, meta_artist_id);
+    }
+  }
+
+  fn spawn_artist_meta(
+    app: &Arc<Mutex<App>>,
+    meta_name: String,
+    lastfm_key: Option<String>,
+    meta_artist_id: String,
+  ) {
+    let app_arc = Arc::clone(app);
     tokio::spawn(async move {
-      if let Some(meta) =
-        crate::metadata::fetch_artist_meta(&meta_name, lastfm_key.as_deref()).await
-      {
-        let mut app = app_arc.lock().await;
-        if let Some(artist) = app.artist.as_mut() {
-          if artist.artist_id == meta_artist_id {
-            artist.meta = Some(meta);
-            app.ui_dirty = true;
-          }
-        }
+      let Some(meta) = crate::metadata::fetch_artist_meta(&meta_name, lastfm_key.as_deref()).await
+      else {
+        return;
+      };
+      let mut app = app_arc.lock().await;
+      let Some(artist) = app.artist.as_mut() else {
+        return;
+      };
+      if artist.artist_id == meta_artist_id {
+        artist.meta = Some(meta);
+        app.ui_dirty = true;
       }
     });
   }
@@ -586,6 +599,9 @@ impl<'a> Network<'a> {
   pub(super) async fn get_lyrics(&mut self) {
     let (track_name, artist_name, duration_ms) = {
       let app = self.app.lock().await;
+      if !app.user_config.behavior.enable_lyrics {
+        return;
+      }
       match &app.current_playback_context {
         Some(ctx) => match &ctx.item {
           Some(PlayableItem::Track(track)) => (

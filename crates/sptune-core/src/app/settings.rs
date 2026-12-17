@@ -149,6 +149,25 @@ impl App {
         self.user_config.behavior.experimental_playlist_covers =
           !self.user_config.behavior.experimental_playlist_covers;
       }
+      30 => {
+        self.user_config.behavior.pause_on_unfocus = !self.user_config.behavior.pause_on_unfocus;
+        if !self.user_config.behavior.pause_on_unfocus {
+          self.terminal_focused = true;
+        }
+      }
+      31 => {
+        self.user_config.behavior.enable_lyrics = !self.user_config.behavior.enable_lyrics;
+        if !self.user_config.behavior.enable_lyrics {
+          self.lyrics = None;
+        }
+      }
+      32 => {
+        self.user_config.behavior.enable_external_metadata =
+          !self.user_config.behavior.enable_external_metadata;
+        if !self.user_config.behavior.enable_external_metadata {
+          self.track_meta = None;
+        }
+      }
       _ => {}
     }
   }

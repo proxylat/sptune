@@ -1646,13 +1646,13 @@ fn help_menu_bottom_rows_toggle_even_when_overlapping_playbar() {
   let mut app = App::default();
   let (tx, rx) = std::sync::mpsc::channel();
   app.io_tx = Some(tx);
-  app.size = Rect::new(0, 0, 120, 50);
+  app.size = Rect::new(0, 0, 120, 52);
   app.set_current_route_state(Some(ActiveBlock::HelpMenu), None);
-  let settings = sptune_tui::layout::help_full_rect(Rect::new(0, 0, 120, 50));
+  let settings = sptune_tui::layout::help_full_rect(Rect::new(0, 0, 120, 52));
   assert!(!app.user_config.behavior.experimental_playlist_covers);
   handle_mouse(click_event(settings.x + 4, settings.y + 1 + 4), &mut app);
   assert!(app.user_config.behavior.experimental_playlist_covers);
-  let y_clear = settings.y + 1 + 42;
+  let y_clear = settings.y + 1 + (sptune_tui::layout::SETTINGS_ROW_COUNT - 1);
   let (_, playbar, _) = main_layout(&app).unwrap();
   assert!(y_clear >= playbar.y);
   handle_mouse(click_event(settings.x + 4, y_clear), &mut app);

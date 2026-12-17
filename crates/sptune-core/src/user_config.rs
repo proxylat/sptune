@@ -391,6 +391,9 @@ pub struct BehaviorConfigString {
   pub enable_remove_from_playlist: Option<bool>,
   pub max_display_length: Option<u16>,
   pub enable_animations: Option<bool>,
+  pub pause_on_unfocus: Option<bool>,
+  pub enable_lyrics: Option<bool>,
+  pub enable_external_metadata: Option<bool>,
   pub playback_poll_secs: Option<u64>,
   pub lastfm_api_key: Option<String>,
   pub experimental_playlist_covers: Option<bool>,
@@ -424,6 +427,9 @@ pub struct BehaviorConfig {
   /// Maximum characters for name columns (song, artist, album). 0 = no limit.
   pub max_display_length: u16,
   pub enable_animations: bool,
+  pub pause_on_unfocus: bool,
+  pub enable_lyrics: bool,
+  pub enable_external_metadata: bool,
   /// Playback "what's playing?" poll cadence while playing, in seconds.
   /// Cycle: 1 -> 2 -> 5 -> 10 -> 15 -> 30. Floor is 1s: sub-second
   /// polling would eat the token bucket and risk Spotify 429s.
@@ -461,6 +467,9 @@ impl Default for BehaviorConfig {
       enable_remove_from_playlist: false,
       max_display_length: 0,
       enable_animations: true,
+      pause_on_unfocus: true,
+      enable_lyrics: false,
+      enable_external_metadata: false,
       playback_poll_secs: 5,
       lastfm_api_key: None,
       experimental_playlist_covers: false,
@@ -479,7 +488,7 @@ pub struct SpotifyConfigString {
   pub memory_limit_mb: Option<u32>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct SpotifyConfig {
   pub binary_path: String,
   pub auto_launch: bool,
@@ -487,19 +496,6 @@ pub struct SpotifyConfig {
   pub suspend_children: bool,
   pub trim_working_set: bool,
   pub memory_limit_mb: u32,
-}
-
-impl Default for SpotifyConfig {
-  fn default() -> Self {
-    Self {
-      binary_path: String::new(),
-      auto_launch: false,
-      use_chromium_flags: false,
-      suspend_children: false,
-      trim_working_set: false,
-      memory_limit_mb: DEFAULT_SPOTIFY_MEMORY_LIMIT_MB as u32,
-    }
-  }
 }
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -899,6 +895,15 @@ impl UserConfig {
     }
     if let Some(enable_animations) = behavior_config.enable_animations {
       self.behavior.enable_animations = enable_animations;
+    }
+    if let Some(pause_on_unfocus) = behavior_config.pause_on_unfocus {
+      self.behavior.pause_on_unfocus = pause_on_unfocus;
+    }
+    if let Some(enable_lyrics) = behavior_config.enable_lyrics {
+      self.behavior.enable_lyrics = enable_lyrics;
+    }
+    if let Some(enable_external_metadata) = behavior_config.enable_external_metadata {
+      self.behavior.enable_external_metadata = enable_external_metadata;
     }
 
     Ok(())

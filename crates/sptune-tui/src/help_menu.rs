@@ -98,7 +98,7 @@ pub fn draw_help_menu(f: &mut Frame, app: &App) {
 pub(super) fn settings_rows_text<'a>(app: &App, style: &Style) -> Vec<ListItem<'a>> {
   let black_theme = app.user_config.theme.background == Color::Rgb(0, 0, 0);
   let on_off = |on: bool| if on { "on" } else { "off" };
-  // 43 rows: 7 headers + 7 blanks + 28 toggles + Shortcuts link, matching mouse.rs ROW_TO_TOGGLE
+  // 46 rows: 7 headers + 7 blanks + 31 toggles + Shortcuts link, matching mouse.rs ROW_TO_TOGGLE
   let header_style = Style::default()
     .fg(app.user_config.theme.text)
     .add_modifier(Modifier::BOLD);
@@ -114,7 +114,7 @@ pub(super) fn settings_rows_text<'a>(app: &App, style: &Style) -> Vec<ListItem<'
     || "Custom".to_string(),
     |i| theme_presets()[i].0.to_string(),
   );
-  let mut rows: Vec<ListItem<'a>> = Vec::with_capacity(43);
+  let mut rows: Vec<ListItem<'a>> = Vec::with_capacity(46);
   rows.push(mk_header("─ Appearance ─", header_style));
   rows.push(mk_row(format!("Black theme: {}", on_off(black_theme))));
   rows.push(mk_row(format!("Theme: {} (P)", theme_name)));
@@ -207,6 +207,18 @@ pub(super) fn settings_rows_text<'a>(app: &App, style: &Style) -> Vec<ListItem<'
     on_off(app.show_process_suspend)
   )));
   rows.push(mk_row(format!("Requests View: {}", on_off(app.dev_view))));
+  rows.push(mk_row(format!(
+    "Pause when unfocused: {}",
+    on_off(app.user_config.behavior.pause_on_unfocus)
+  )));
+  rows.push(mk_row(format!(
+    "Synced lyrics (LRCLIB): {}",
+    on_off(app.user_config.behavior.enable_lyrics)
+  )));
+  rows.push(mk_row(format!(
+    "External metadata (MB/Last.fm): {}",
+    on_off(app.user_config.behavior.enable_external_metadata)
+  )));
   rows.push(ListItem::new(Span::raw("".to_string())));
   rows.push(mk_header("─ Spotify Desktop ─", header_style));
   rows.push(mk_row(format!(

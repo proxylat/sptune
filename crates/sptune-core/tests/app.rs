@@ -858,3 +858,32 @@ fn toggle_pin_and_order_playlists_keeps_pinned_first_in_order() {
   app.toggle_pin_selected_playlist();
   assert!(!app.is_playlist_pinned("37i9dQZF1DX4JAvHpjipBk"));
 }
+
+#[test]
+fn gear_toggle_30_flips_pause_on_unfocus_and_restores_focus() {
+  let mut app = App::default();
+  assert!(app.user_config.behavior.pause_on_unfocus);
+  app.terminal_focused = false;
+  app.toggle_setting(30);
+  assert!(!app.user_config.behavior.pause_on_unfocus);
+  assert!(app.terminal_focused);
+  app.toggle_setting(30);
+  assert!(app.user_config.behavior.pause_on_unfocus);
+}
+
+#[test]
+fn gear_toggles_31_and_32_opt_in_lyrics_and_external_metadata() {
+  let mut app = App::default();
+  assert!(!app.user_config.behavior.enable_lyrics);
+  assert!(!app.user_config.behavior.enable_external_metadata);
+  app.toggle_setting(31);
+  app.toggle_setting(32);
+  assert!(app.user_config.behavior.enable_lyrics);
+  assert!(app.user_config.behavior.enable_external_metadata);
+  app.lyrics = Some(vec![(0, "line".to_string())]);
+  app.toggle_setting(31);
+  app.toggle_setting(32);
+  assert!(!app.user_config.behavior.enable_lyrics);
+  assert!(!app.user_config.behavior.enable_external_metadata);
+  assert!(app.lyrics.is_none());
+}

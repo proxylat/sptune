@@ -126,24 +126,26 @@ impl<'a> Network<'a> {
     }
     if prev_id != next_id {
       app.track_meta = None;
-      if let Some(rspotify::model::PlayableItem::Track(t)) = c.item.as_ref() {
-        if let Some(key) = app.user_config.behavior.lastfm_api_key.clone() {
-          let artist_name = t
-            .artists
-            .first()
-            .map(|a| a.name.clone())
-            .unwrap_or_default();
-          let track_name = t.name.clone();
-          let app_arc = Arc::clone(self.app);
-          tokio::spawn(async move {
-            if let Some(meta) =
-              crate::metadata::fetch_track_meta(&artist_name, &track_name, Some(&key)).await
-            {
-              let mut app = app_arc.lock().await;
-              app.track_meta = Some(meta);
-              app.ui_dirty = true;
-            }
-          });
+      if app.user_config.behavior.enable_external_metadata {
+        if let Some(rspotify::model::PlayableItem::Track(t)) = c.item.as_ref() {
+          if let Some(key) = app.user_config.behavior.lastfm_api_key.clone() {
+            let artist_name = t
+              .artists
+              .first()
+              .map(|a| a.name.clone())
+              .unwrap_or_default();
+            let track_name = t.name.clone();
+            let app_arc = Arc::clone(self.app);
+            tokio::spawn(async move {
+              if let Some(meta) =
+                crate::metadata::fetch_track_meta(&artist_name, &track_name, Some(&key)).await
+              {
+                let mut app = app_arc.lock().await;
+                app.track_meta = Some(meta);
+                app.ui_dirty = true;
+              }
+            });
+          }
         }
       }
       if let Some(uri) = next_id.as_ref() {

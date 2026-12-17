@@ -353,7 +353,7 @@ fn handle_settings_click(x: u16, y: u16, app: &mut App) {
   let vis_row = (y - settings.y - 1) as usize;
   let row = vis_row + offset;
 
-  const SHORTCUTS_ROW: usize = 40;
+  const SHORTCUTS_ROW: usize = 43;
   if row == SHORTCUTS_ROW {
     app.help_show_shortcuts = true;
     app.help_scroll_offset = 0;
@@ -363,7 +363,7 @@ fn handle_settings_click(x: u16, y: u16, app: &mut App) {
     app.calculate_help_menu_offset();
     return;
   }
-  const ROW_TO_TOGGLE: [Option<usize>; 43] = [
+  const ROW_TO_TOGGLE: [Option<usize>; 46] = [
     None,     // 0  ─ Appearance ─
     Some(0),  // 1  Black theme
     Some(5),  // 2  Theme
@@ -395,18 +395,21 @@ fn handle_settings_click(x: u16, y: u16, app: &mut App) {
     Some(14), // 28 Remove from playlist
     Some(23), // 29 Suspend/Resume Process
     Some(8),  // 30 Requests View
-    None,     // 31 blank
-    None,     // 32 ─ Spotify Desktop ─
-    Some(18), // 33 Auto launch with sptune
-    Some(19), // 34 Enable Chromium flags
-    Some(20), // 35 Auto suspend child processes
-    Some(21), // 36 Auto trim WorkingSet
-    Some(22), // 37 Memory limit per child process
-    None,     // 38 blank
-    None,     // 39 ─ Navigation ─
-    None,     // 40 Shortcuts →
+    Some(30), // 31 Pause when unfocused
+    Some(31), // 32 Synced lyrics (LRCLIB)
+    Some(32), // 33 External metadata (MB/Last.fm)
+    None,     // 34 blank
+    None,     // 35 ─ Spotify Desktop ─
+    Some(18), // 36 Auto launch with sptune
+    Some(19), // 37 Enable Chromium flags
+    Some(20), // 38 Auto suspend child processes
+    Some(21), // 39 Auto trim WorkingSet
+    Some(22), // 40 Memory limit per child process
     None,     // 41 blank
-    Some(17), // 42 Clear cache
+    None,     // 42 ─ Navigation ─
+    None,     // 43 Shortcuts →
+    None,     // 44 blank
+    Some(17), // 45 Clear cache
   ];
   if let Some(Some(toggle)) = ROW_TO_TOGGLE.get(row).copied() {
     app.toggle_setting(toggle);
