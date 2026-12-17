@@ -495,7 +495,10 @@ where
 }
 
 /// Map a `playback_state` snapshot onto [`CurrentPlaybackContext`].
-#[allow(deprecated)] // rspotify-model marks removed Spotify fields deprecated on public struct literals
+#[expect(
+  deprecated,
+  reason = "rspotify-model deprecates removed Spotify fields on public struct literals"
+)]
 fn build_context(state: &PlaybackState, device_name: &str) -> CurrentPlaybackContext {
   let item = &state.item;
   let decorations = &item.decorations;

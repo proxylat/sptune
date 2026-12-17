@@ -10,7 +10,14 @@ resolver = "2"
 [workspace.package]
 version = "3.1.1"
 
+[workspace.lints.rust]
+warnings = "warn"
+unused = "warn"
+dead_code = "warn"
+
 [workspace.lints.clippy]
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
 undocumented_unsafe_blocks = "warn"
 dbg_macro = "warn"
 todo = "warn"
