@@ -3,6 +3,9 @@
 # Usage: bash perf/run-perf.sh [--mode ci|lab] [--skip-tests] [--out DIR] [--adopt] [--auto-ratchet]
 set -euo pipefail
 
+# Keep tests and iai instruction counts independent of the caller's terminal.
+unset TERM_PROGRAM NO_COLOR WT_SESSION
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 

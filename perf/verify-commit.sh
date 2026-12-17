@@ -5,6 +5,9 @@
 #   3. Perf harness + perf summary + baseline delta gate (--skip-static --auto-ratchet)
 set -euo pipefail
 
+# Keep tests and iai instruction counts independent of the caller's terminal.
+unset TERM_PROGRAM NO_COLOR WT_SESSION
+
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
