@@ -52,11 +52,11 @@ jobs:
           if [ "$count" -eq 0 ]; then
             shards='[]'
           elif [ "$count" -le 40 ]; then
-            shards='["1/1"]'
+            shards='["0/1"]'
           elif [ "$count" -le 120 ]; then
-            shards='["1/2","2/2"]'
+            shards='["0/2","1/2"]'
           else
-            shards='["1/4","2/4","3/4","4/4"]'
+            shards='["0/4","1/4","2/4","3/4"]'
           fi
           echo "shards=${shards}" >> "$GITHUB_OUTPUT"
 
