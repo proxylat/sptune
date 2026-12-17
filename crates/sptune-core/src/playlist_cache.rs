@@ -55,7 +55,8 @@ fn trim_heap() {
   extern "C" {
     fn malloc_trim(pad: usize) -> i32;
   }
-  // Release large temporary JSON parse buffers back to the OS.
+  // SAFETY: `malloc_trim(0)` is a thread-safe glibc extension with no pointer arguments;
+  // it releases free heap arenas back to the OS.
   unsafe {
     malloc_trim(0);
   }

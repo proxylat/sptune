@@ -1,0 +1,20 @@
+examine_globs = [
+  "crates/sptune-core/src/playlist_cache.rs",
+  "crates/sptune-core/src/library_cache.rs",
+  "crates/sptune-core/src/lcg.rs",
+  "crates/sptune-core/src/soloist_ws.rs",
+  "crates/sptune-core/src/user_config.rs",
+  "crates/sptune-core/src/visualizer.rs",
+  "crates/sptune-core/src/event/events.rs",
+  "crates/sptune-core/src/backend/embed.rs",
+  "crates/sptune-core/src/backend/catalog.rs",
+  "crates/sptune-core/src/backend/playlists.rs",
+  "src/cli/backup.rs",
+]
+exclude_globs = [
+  "crates/sptune-core/src/app/**",
+  "crates/sptune-core/src/platform/**",
+  "crates/sptune-core/src/audio_capture.rs",
+  "crates/sptune-core/src/ipc.rs",
+  "crates/sptune-core/src/mock.rs",
+]

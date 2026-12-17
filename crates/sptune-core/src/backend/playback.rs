@@ -202,6 +202,7 @@ impl<'a> Network<'a> {
       } else {
         app.lyrics = None;
         app.track_credits = None;
+        app.now_playing_album_meta = None;
         app.queue_next = None;
         if app.get_current_route().id == RouteId::Queue {
           app.dispatch(IoEvent::GetQueue);

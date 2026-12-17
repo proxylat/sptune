@@ -25,6 +25,33 @@ class TestPerfPipeline(unittest.TestCase):
             self.assertEqual(parsed[0]["ir"], 123456)
             self.assertEqual(parsed[0]["est_cycles"], 200000)
 
+    def test_parse_iai_log_parameterized_and_ansi(self):
+        with tempfile.TemporaryDirectory() as td:
+            log = Path(td) / "iai-param.log"
+            log.write_text(
+                "\x1b[32miai::cache_reads::library_get_typed\x1b[0m n100:seeded_library(100)\n"
+                "  Instructions:                456789\n"
+                "  Estimated Cycles:            512000\n"
+                "iai::render::render_frame empty:App :: default()\n"
+                "  Instructions:                987654\n"
+                "  Estimated Cycles:            1024000\n"
+                "iai::cache_reads::lcg_rand_idx\n"
+                "  Instructions:                321\n"
+                "  Estimated Cycles:            400\n",
+                encoding="utf-8",
+            )
+            parsed = summarize.parse_iai_log(log)
+            self.assertEqual(
+                [p["name"] for p in parsed],
+                [
+                    "iai::cache_reads::library_get_typed n100",
+                    "iai::render::render_frame empty",
+                    "iai::cache_reads::lcg_rand_idx",
+                ],
+            )
+            self.assertEqual([p["ir"] for p in parsed], [456789, 987654, 321])
+            self.assertEqual([p["est_cycles"] for p in parsed], [512000, 1024000, 400])
+
     def test_delta_ir_boundary(self):
         self.assertEqual(delta.classify("ir", 1000.0, 1019.0, "ci"), "WARN")
         self.assertEqual(delta.classify("ir", 1000.0, 1021.0, "ci"), "REGR")
@@ -57,9 +84,21 @@ class TestPerfPipeline(unittest.TestCase):
             self.assertEqual(regrs[0][1], "iai::render_frame")
 
     def test_delta_ci_latency_noise_floor(self):
-        self.assertEqual(delta.classify("latency", 15.64, 24.68, "ci"), "WARN")
+        self.assertEqual(delta.classify("latency", 15.64, 24.68, "ci"), "PASS")
         self.assertEqual(delta.classify("latency", 15.64, 24.68, "lab"), "REGR")
-        self.assertEqual(delta.classify("latency", 500.0, 750.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("latency", 300.0, 420.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("latency", 500.0, 1050.0, "ci"), "REGR")
+
+    def test_delta_binary_size_and_ripwire_warn_only(self):
+        self.assertEqual(delta.classify("binary_size", 17_000_000.0, 22_000_000.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("binary_size", 17_000_000.0, 28_000_000.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("binary_size", 39_000_000.0, 42_000_000.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("warn_no_increase", 0.0, 2.0, "ci"), "WARN")
+
+    def test_delta_cold_start_tiers(self):
+        self.assertEqual(delta.classify("cold_start", 4.5, 6.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("cold_start", 5.0, 8.5, "ci"), "WARN")
+        self.assertEqual(delta.classify("cold_start", 5.0, 16.0, "ci"), "REGR")
 
 
 if __name__ == "__main__":

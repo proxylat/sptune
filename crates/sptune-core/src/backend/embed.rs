@@ -255,7 +255,7 @@ impl<'a> Network<'a> {
   }
 
   /// Hydrate real per-track album covers for embed-parsed playlists via
-  /// Spotify's public oEmbed endpoint (bounded concurrency, zero Web API quota).
+  /// Spotify's public oEmbed endpoint (bounded concurrency).
   pub(super) async fn hydrate_embed_track_metadata(&mut self, page: &mut Page<PlaylistItem>) {
     use futures::stream::{self, StreamExt};
     let ids: Vec<String> = page

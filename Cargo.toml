@@ -7,6 +7,15 @@ members = [
 ]
 resolver = "2"
 
+[workspace.package]
+version = "3.1.1"
+
+[workspace.lints.clippy]
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
 [workspace.dependencies]
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0.154"
@@ -42,10 +51,11 @@ name = "sptune"
 description = "A terminal user interface for Spotify"
 keywords = ["spotify", "tui", "cli", "terminal"]
 categories = ["command-line-utilities"]
-version = "3.1.1"
+version.workspace = true
 authors = ["Proxy Works"]
 edition = "2021"
 license = "MIT"
+publish = false
 documentation = "https://proxylat.github.io/sptune/"
 repository = "https://github.com/proxylat/sptune"
 
@@ -72,6 +82,14 @@ codegen-units = 16
 incremental = true
 debug = 0
 strip = false
+
+[profile.mutants]
+inherits = "test"
+debug = 0
+codegen-units = 256
+
+[lints]
+workspace = true
 
 [dependencies]
 sptune-core.workspace = true

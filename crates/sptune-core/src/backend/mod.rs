@@ -120,6 +120,7 @@ pub enum IoEvent {
   GetLyrics,
   GetCoverArt(String, String),
   GetTrackCredits(String),
+  GetNowPlayingAlbumMeta(String),
   GetQueue,
   ToggleProcessSuspend,
   ResumeLastTrack(String),
@@ -420,6 +421,7 @@ impl<'a> Network<'a> {
       | IoEvent::GetCoverArt(_, _)
       | IoEvent::GetLyrics
       | IoEvent::GetTrackCredits(_)
+      | IoEvent::GetNowPlayingAlbumMeta(_)
       | IoEvent::SoloistWsWatch { .. }
       | IoEvent::ToggleProcessSuspend
       | IoEvent::TransferPlaybackToDeviceName(_) => true,
@@ -744,6 +746,9 @@ impl<'a> Network<'a> {
       }
       IoEvent::GetTrackCredits(track_id) => {
         self.get_track_credits(track_id).await;
+      }
+      IoEvent::GetNowPlayingAlbumMeta(album_id) => {
+        self.get_now_playing_album_meta(album_id).await;
       }
       IoEvent::GetQueue => {
         self.get_queue().await;

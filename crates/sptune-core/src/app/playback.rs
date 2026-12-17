@@ -383,6 +383,7 @@ impl App {
     self.lyrics = None;
     self.lyrics_scroll_offset = 0;
     self.track_credits = None;
+    self.now_playing_album_meta = None;
     self.queue_next = None;
     self.get_panel_data();
   }
@@ -390,16 +391,28 @@ impl App {
   pub fn get_panel_data(&mut self) {
     // Dispatch cover art first so it never queues behind lyrics/credits/queue.
     self.ensure_cover_art();
-    let track_id = match &self.current_playback_context {
+    let (track_id, album_id) = match &self.current_playback_context {
       Some(CurrentPlaybackContext {
         item: Some(PlayableItem::Track(track)),
         ..
-      }) => track.id.as_ref().map(|id| id.id().to_string()),
-      _ => None,
+      }) => (
+        track.id.as_ref().map(|id| id.id().to_string()),
+        track.album.id.as_ref().map(|id| id.id().to_string()),
+      ),
+      _ => (None, None),
     };
     if let Some(id) = track_id {
       self.dispatch(IoEvent::GetLyrics);
       self.dispatch(IoEvent::GetTrackCredits(id));
+    }
+    if let Some(aid) = album_id {
+      if self
+        .now_playing_album_meta
+        .as_ref()
+        .is_none_or(|m| m.album_id != aid)
+      {
+        self.dispatch(IoEvent::GetNowPlayingAlbumMeta(aid));
+      }
     }
     self.dispatch(IoEvent::GetQueue);
   }

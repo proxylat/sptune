@@ -636,6 +636,23 @@ pub(super) fn draw_music_visualizer(f: &mut Frame, app: &App, area: Rect) {
 
 pub(super) fn draw_music_panel(f: &mut Frame, app: &App, rects: &MusicViewRects) {
   let cover_inner = rects.cover_inner;
+  let max_w = rects.details.width.saturating_sub(2) as usize;
+  let title_style = Style::default()
+    .fg(app.user_config.theme.selected)
+    .add_modifier(Modifier::BOLD);
+  let val_style = Style::default().fg(app.user_config.theme.text);
+  let dim_style = Style::default()
+    .fg(app.user_config.theme.inactive)
+    .add_modifier(Modifier::DIM);
+  let trunc = |s: &str, w: usize| crate::widgets::ellipsize(s, w).into_owned();
+  let kv_line = |label: &str, val: &str| -> Line {
+    let prefix = format!("{label}: ");
+    let rem = max_w.saturating_sub(prefix.width());
+    Line::from(vec![
+      Span::styled(prefix, dim_style),
+      Span::styled(trunc(val, rem), val_style),
+    ])
+  };
   let mut lines: Vec<Line> = Vec::new();
   if let Some(context) = &app.current_playback_context {
     match &context.item {
@@ -655,17 +672,11 @@ pub(super) fn draw_music_panel(f: &mut Frame, app: &App, rects: &MusicViewRects)
           track.name.clone()
         };
         lines.push(Line::from(Span::styled(
-          title_str,
-          Style::default().fg(app.user_config.theme.selected),
+          trunc(&title_str, max_w),
+          title_style,
         )));
-        lines.push(Line::from(Span::styled(
-          artists,
-          Style::default().fg(app.user_config.theme.inactive),
-        )));
-        lines.push(Line::from(Span::styled(
-          format!("Album: {}", album),
-          Style::default().fg(app.user_config.theme.inactive),
-        )));
+        lines.push(kv_line("Artists", &artists));
+        lines.push(kv_line("Album", album));
         if let Some(album_url) = track
           .album
           .external_urls
@@ -680,52 +691,59 @@ pub(super) fn draw_music_panel(f: &mut Frame, app: &App, rects: &MusicViewRects)
           })
         {
           lines.push(Line::from(Span::styled(
-            album_url,
-            Style::default().fg(app.user_config.theme.inactive),
+            trunc(&album_url, max_w),
+            dim_style,
           )));
         }
+
+        lines.push(Line::from(""));
         if let Some(rel) = track.album.release_date.as_deref() {
-          lines.push(Line::from(Span::styled(
-            format!("Released: {}  Track #{}", rel, track.track_number),
-            Style::default().fg(app.user_config.theme.inactive),
-          )));
+          lines.push(kv_line(
+            "Released",
+            &format!("{rel}  ·  Track #{}", track.track_number),
+          ));
         }
-        lines.push(Line::from(Span::styled(
-          format!("Duration: {}:{:02}", duration / 60, duration % 60),
-          Style::default().fg(app.user_config.theme.inactive),
-        )));
-        lines.push(Line::from(Span::styled(
-          format!(
-            "Progress: {}:{:02} / {}:{:02}",
+        lines.push(kv_line(
+          "Progress",
+          &format!(
+            "{}:{:02} / {}:{:02}",
             progress_ms / 60000,
             (progress_ms / 1000) % 60,
             duration / 60,
             duration % 60
           ),
-          Style::default().fg(app.user_config.theme.inactive),
-        )));
-        lines.push(Line::from(Span::styled(
-          format!(
-            "Volume: {}%",
-            context
-              .device
-              .volume_percent
-              .map(|v| v.to_string())
-              .unwrap_or_else(|| "?".to_string())
-          ),
-          Style::default().fg(app.user_config.theme.inactive),
-        )));
-        lines.push(Line::from(Span::styled(
-          format!("Device: {}", context.device.name.as_str()),
-          Style::default().fg(app.user_config.theme.inactive),
-        )));
+        ));
+        if let Some(meta) = &app.now_playing_album_meta {
+          for c in meta.copyrights.iter().take(2) {
+            lines.push(Line::from(Span::styled(trunc(c, max_w), dim_style)));
+          }
+        }
+
         lines.push(Line::from(""));
+        let vol = context
+          .device
+          .volume_percent
+          .map(|v| format!("{v}%"))
+          .unwrap_or_else(|| "?%".to_string());
+        lines.push(kv_line(
+          "Device",
+          &format!("{}  ·  Vol {vol}", context.device.name),
+        ));
+
+        let has_extras = app.track_credits.is_some()
+          || app.track_meta.is_some()
+          || app.queue_next.is_some()
+          || app.playing_track_uri().is_some();
+        if has_extras {
+          lines.push(Line::from(""));
+        }
         if let Some(credits) = &app.track_credits {
           for credit in credits {
-            lines.push(Line::from(Span::styled(
-              credit.as_str(),
-              Style::default().fg(app.user_config.theme.inactive),
-            )));
+            if let Some((role, names)) = credit.split_once(": ") {
+              lines.push(kv_line(role, names));
+            } else {
+              lines.push(Line::from(Span::styled(trunc(credit, max_w), dim_style)));
+            }
           }
         }
         if let Some(tm) = &app.track_meta {
@@ -744,49 +762,38 @@ pub(super) fn draw_music_panel(f: &mut Frame, app: &App, rects: &MusicViewRects)
           }
           if !parts.is_empty() {
             lines.push(Line::from(Span::styled(
-              parts.join("  |  "),
-              Style::default().fg(app.user_config.theme.inactive),
+              trunc(&parts.join("  ·  "), max_w),
+              dim_style,
             )));
           }
         }
         if let Some(q) = &app.queue_next {
-          lines.push(Line::from(format!("Up next: {}", q)));
+          lines.push(kv_line("Up next", q));
         }
-        // Playlist membership
         if let Some(uri) = app.playing_track_uri() {
           let names = app.playlists_containing(&uri);
           if names.is_empty() {
             lines.push(Line::from(Span::styled(
-              "Not in any playlist",
-              Style::default().fg(app.user_config.theme.inactive),
+              trunc("Not in any playlist", max_w),
+              dim_style,
             )));
           } else {
-            let text = format!("In playlists: {}", names.join(", "));
-            lines.push(Line::from(Span::styled(
-              text,
-              Style::default().fg(app.user_config.theme.inactive),
-            )));
+            lines.push(kv_line("Playlists", &names.join(", ")));
           }
         }
       }
       Some(PlayableItem::Episode(episode)) => {
         lines.push(Line::from(Span::styled(
-          episode.name.as_str(),
-          Style::default().fg(app.user_config.theme.selected),
+          trunc(&episode.name, max_w),
+          title_style,
         )));
-        lines.push(Line::from(Span::styled(
-          episode.show.name.as_str(),
-          Style::default().fg(app.user_config.theme.active),
-        )));
+        lines.push(kv_line("Show", &episode.show.name));
         let ep_url = episode
           .external_urls
           .get("spotify")
           .cloned()
           .unwrap_or_else(|| format!("https://open.spotify.com/episode/{}", episode.id.id()));
-        lines.push(Line::from(Span::styled(
-          ep_url,
-          Style::default().fg(app.user_config.theme.inactive),
-        )));
+        lines.push(Line::from(Span::styled(trunc(&ep_url, max_w), dim_style)));
         if let Some(tm) = &app.track_meta {
           let mut parts = Vec::new();
           if let Some(l) = tm.listeners {
@@ -803,14 +810,14 @@ pub(super) fn draw_music_panel(f: &mut Frame, app: &App, rects: &MusicViewRects)
           }
           if !parts.is_empty() {
             lines.push(Line::from(Span::styled(
-              parts.join("  |  "),
-              Style::default().fg(app.user_config.theme.inactive),
+              trunc(&parts.join("  ·  "), max_w),
+              dim_style,
             )));
           }
         }
         if let Some(q) = &app.queue_next {
           lines.push(Line::from(""));
-          lines.push(Line::from(format!("Up next: {}", q)));
+          lines.push(kv_line("Up next", q));
         }
       }
       _ => {}

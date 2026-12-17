@@ -1,0 +1,7 @@
+id: no-thread-sleep-in-tui
+valid:
+  - |
+    tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+invalid:
+  - |
+    std::thread::sleep(std::time::Duration::from_millis(10));
