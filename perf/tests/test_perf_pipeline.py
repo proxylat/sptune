@@ -100,6 +100,21 @@ class TestPerfPipeline(unittest.TestCase):
         self.assertEqual(delta.classify("cold_start", 5.0, 8.5, "ci"), "WARN")
         self.assertEqual(delta.classify("cold_start", 5.0, 16.0, "ci"), "REGR")
 
+    def test_delta_new_workload_and_probe_tiers(self):
+        self.assertEqual(delta.classify("cycles", 100.0, 131.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("cycles", 100.0, 156.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("memory", 20.0, 29.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("memory", 20.0, 31.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("memory", 20.0, 51.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("cpu_pct", 5.0, 7.0, "ci"), "PASS")
+        self.assertEqual(delta.classify("cpu_pct", 5.0, 8.5, "ci"), "WARN")
+        self.assertEqual(delta.classify("cpu_pct", 5.0, 16.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("wire", 1000.0, 1040.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("wire", 1000.0, 1060.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("tcp_bytes", 1000.0, 1120.0, "ci"), "WARN")
+        self.assertEqual(delta.classify("tcp_bytes", 1000.0, 1260.0, "ci"), "REGR")
+        self.assertEqual(delta.classify("warn_pct", 10.0, 15.0, "ci"), "WARN")
+
 
 if __name__ == "__main__":
     unittest.main()

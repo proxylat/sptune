@@ -9,6 +9,37 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 ALLOW_PARTIAL="${SPTUNE_ALLOW_PARTIAL:-0}"
+VERBOSE="${LAB_VERBOSE:-0}"
+
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
+  C_BOLD=$'\033[1m'; C_DIM=$'\033[2m'; C_GREEN=$'\033[32m'
+  C_YELLOW=$'\033[33m'; C_RED=$'\033[31m'; C_RESET=$'\033[0m'
+else
+  C_BOLD=""; C_DIM=""; C_GREEN=""; C_YELLOW=""; C_RED=""; C_RESET=""
+fi
+
+SUB_PASS=0 SUB_WARN=0 SUB_FAIL=0
+
+report_subcheck() {
+  local name="$1" rc="$2" log_file="$3"
+  if [ "$rc" -ne 0 ]; then
+    SUB_FAIL=$((SUB_FAIL + 1))
+    printf '%s  [FAIL] %s (exit %s)%s\n' "$C_RED" "$name" "$rc" "$C_RESET"
+    if [ -s "$log_file" ]; then cat "$log_file"; fi
+    return 0
+  fi
+  if [ -s "$log_file" ] && grep -qE '(^|[[:space:]])(WARN:|WARN[[:space:]]|warning\[)' "$log_file" 2>/dev/null; then
+    SUB_WARN=$((SUB_WARN + 1))
+    printf '%s  [WARN] %s%s\n' "$C_YELLOW" "$name" "$C_RESET"
+    cat "$log_file"
+    return 0
+  fi
+  SUB_PASS=$((SUB_PASS + 1))
+  if [ "$VERBOSE" = "1" ]; then
+    printf '%s  [PASS] %s%s\n' "$C_GREEN" "$name" "$C_RESET"
+    if [ -s "$log_file" ]; then cat "$log_file"; fi
+  fi
+}
 
 require_tool() {
   local tool="$1"
@@ -27,7 +58,7 @@ LOG_DIR="${REPO_ROOT}/.git/verify-logs"
 mkdir -p "$LOG_DIR"
 trap 'rm -rf "$LOG_DIR"' EXIT
 
-echo "=== [1/3] Parallel Format/Clippy & Security/Static ==="
+echo "  [1/3] Format, Clippy & Static..."
 (
   cargo fmt --all -- --check
   cargo clippy --workspace --all-targets --locked -- -D warnings
@@ -71,7 +102,7 @@ pid_deny=$!
 
 (
   if require_tool ripwire; then
-    ripwire . --quality-delta --scope="src/**,crates/**" --legend=compact || true
+    ripwire . --quality-delta --scope="src/**,crates/**" --legend=compact
   fi
 ) >"$LOG_DIR/ripwire.log" 2>&1 &
 pid_ripwire=$!
@@ -96,28 +127,48 @@ wait "$pid_ripwire"; rc_ripwire=$?
 wait "$pid_py"; rc_py=$?
 set -e
 
-echo "--- Format & 0-Warning Clippy ---"
-cat "$LOG_DIR/fmt-clippy.log"
-echo "--- Perf Unit Tests ---"
-cat "$LOG_DIR/unittest.log"
-echo "--- ast-grep ---"
-cat "$LOG_DIR/ast-grep.log"
-echo "--- semgrep ---"
-cat "$LOG_DIR/semgrep.log"
-echo "--- cargo-deny ---"
-cat "$LOG_DIR/cargo-deny.log"
-echo "--- ripwire ---"
-cat "$LOG_DIR/ripwire.log"
-echo "--- Python Lint (ruff & bandit) ---"
-cat "$LOG_DIR/py-lint.log"
+report_subcheck "fmt-clippy" "$rc_fmt" "$LOG_DIR/fmt-clippy.log"
+report_subcheck "perf-unittest" "$rc_unittest" "$LOG_DIR/unittest.log"
+report_subcheck "ast-grep" "$rc_astgrep" "$LOG_DIR/ast-grep.log"
+report_subcheck "semgrep" "$rc_semgrep" "$LOG_DIR/semgrep.log"
+report_subcheck "cargo-deny" "$rc_deny" "$LOG_DIR/cargo-deny.log"
+report_subcheck "ripwire" "$rc_ripwire" "$LOG_DIR/ripwire.log"
+report_subcheck "py-lint" "$rc_py" "$LOG_DIR/py-lint.log"
 
-for rc in "$rc_fmt" "$rc_unittest" "$rc_astgrep" "$rc_semgrep" "$rc_deny" "$rc_ripwire" "$rc_py"; do
-  [ "$rc" -eq 0 ] || exit 1
-done
+[ "$SUB_FAIL" -eq 0 ] || exit 1
 
-echo "=== [2/3] Locked Test Suite & Bench Compile ==="
-RUSTFLAGS="-D warnings" cargo test --workspace --locked
-cargo bench --no-run --locked
+echo "  [2/3] Locked Test Suite & Bench Compile..."
+set +e
+RUSTFLAGS="-D warnings" cargo test --workspace --locked >"$LOG_DIR/tests.log" 2>&1
+rc_tests=$?
+cargo bench --no-run --locked >"$LOG_DIR/bench-build.log" 2>&1
+rc_bench=$?
+set -e
+report_subcheck "cargo-test" "$rc_tests" "$LOG_DIR/tests.log"
+report_subcheck "bench-build" "$rc_bench" "$LOG_DIR/bench-build.log"
+[ "$SUB_FAIL" -eq 0 ] || exit 1
 
-echo "=== [3/3] Perf + Delta Gate ==="
-bash perf/run-perf.sh --mode ci --skip-tests --skip-static --auto-ratchet
+echo "  [3/3] Perf + Delta Gate..."
+set +e
+bash perf/run-perf.sh --mode ci --skip-tests --skip-static --auto-ratchet >"$LOG_DIR/perf.log" 2>&1
+rc_perf=$?
+set -e
+if [ "$rc_perf" -ne 0 ]; then
+  SUB_FAIL=$((SUB_FAIL + 1))
+  printf '%s  [FAIL] perf-delta (exit %s)%s\n' "$C_RED" "$rc_perf" "$C_RESET"
+  cat "$LOG_DIR/perf.log"
+  exit 1
+elif grep -qE '(^|[[:space:]])WARN\b' "$LOG_DIR/perf.log" 2>/dev/null; then
+  SUB_WARN=$((SUB_WARN + 1))
+  printf '%s  [WARN] perf-delta%s\n' "$C_YELLOW" "$C_RESET"
+  sed -n '/Performance & Quality Delta/,$p' "$LOG_DIR/perf.log"
+else
+  SUB_PASS=$((SUB_PASS + 1))
+  if [ "$VERBOSE" = "1" ]; then
+    printf '%s  [PASS] perf-delta%s\n' "$C_GREEN" "$C_RESET"
+    cat "$LOG_DIR/perf.log"
+  fi
+fi
+
+printf '  %ssptune verify: %s passed · %s warn · %s failed%s\n' \
+  "$C_DIM" "$SUB_PASS" "$SUB_WARN" "$SUB_FAIL" "$C_RESET"

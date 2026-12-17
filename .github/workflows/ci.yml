@@ -2,7 +2,19 @@ name: ci
 on:
   push:
     branches: [main]
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'docs/**'
   pull_request:
+    paths-ignore:
+      - '**.md'
+      - 'LICENSE'
+      - 'docs/**'
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -12,6 +24,7 @@ env:
 
 jobs:
   check:
+    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -27,6 +40,7 @@ jobs:
       - run: python3 -m unittest discover -s perf/tests -v
 
   windows-check:
+    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -38,6 +52,7 @@ jobs:
       - run: cargo test --workspace --locked
 
   macos-check:
+    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -49,6 +64,7 @@ jobs:
       - run: cargo test --workspace --locked
 
   security-static:
+    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

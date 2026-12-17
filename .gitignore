@@ -1,4 +1,5 @@
 client.yml
+.ripwire_quality_baseline
 .env
 .spotify_token_cache.json
 .cached_device_id.txt

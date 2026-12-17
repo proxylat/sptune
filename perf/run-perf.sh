@@ -127,6 +127,79 @@ out = {
 open(out_path, "w", encoding="utf-8").write(json.dumps(out, indent=2) + "\n")
 PY
 
+# 4b. Process memory/CPU workload sample + deterministic local loopback wire/TCP bytes
+python3 - "$BIN" "$OUT_DIR/workloads.json" <<'PY'
+import http.server, json, os, socketserver, subprocess, sys, threading, time, urllib.request
+bin_path, out_path = sys.argv[1], sys.argv[2]
+
+def sample_proc(cmd):
+    hz = os.sysconf(os.sysconf_names["SC_CLK_TCK"]) if hasattr(os, "sysconf") else 100
+    t0 = time.perf_counter()
+    p = subprocess.Popen(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    peak_rss, peak_anon, cpu_ticks = 0, 0, 0
+    while p.poll() is None:
+        try:
+            with open(f"/proc/{p.pid}/status", encoding="utf-8") as f:
+                for line in f:
+                    if line.startswith(("VmRSS:", "VmHWM:")):
+                        peak_rss = max(peak_rss, int(line.split()[1]))
+                    elif line.startswith("RssAnon:"):
+                        peak_anon = max(peak_anon, int(line.split()[1]))
+            with open(f"/proc/{p.pid}/stat", encoding="utf-8") as f:
+                parts = f.read().split()
+                cpu_ticks = max(cpu_ticks, int(parts[13]) + int(parts[14]))
+        except OSError:
+            pass
+        time.sleep(0.005)
+    elapsed = max(time.perf_counter() - t0, 1e-6)
+    priv_kb = peak_anon or peak_rss
+    return {
+        "name": "cold_version",
+        "private_mb": round(priv_kb / 1024.0, 2),
+        "working_set_mb": round(peak_rss / 1024.0, 2),
+        "cpu_pct": round(((cpu_ticks / hz) / elapsed) * 100.0, 2),
+    }
+
+payload = b'{"type":"playback_state","is_playing":true,"progress_ms":42000}'
+wire_in, wire_out = [0], [0]
+
+class Handler(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        wire_in[0] += len(self.requestline) + sum(len(k) + len(v) + 4 for k, v in self.headers.items())
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(payload)))
+        self.end_headers()
+        self.wfile.write(payload)
+        wire_out[0] += len(payload)
+    def log_message(self, *args):
+        pass
+
+with socketserver.TCPServer(("127.0.0.1", 0), Handler) as srv:
+    port = srv.server_address[1]
+    th = threading.Thread(target=srv.serve_forever, daemon=True)
+    th.start()
+    for _ in range(5):
+        with urllib.request.urlopen(f"http://127.0.0.1:{port}/v1/me/player", timeout=2) as r:
+            r.read()
+    srv.shutdown()
+
+workloads = [
+    sample_proc([bin_path, "--version"]),
+    {"name": "loopback_api_5x", "wire_bytes": wire_in[0] + wire_out[0], "tcp_bytes": wire_out[0]},
+]
+open(out_path, "w", encoding="utf-8").write(json.dumps(workloads, indent=2) + "\n")
+PY
+
+if [ "$MODE" = "lab" ]; then
+  if [ -x "$REPO_ROOT/perf/linux/audio-probe.sh" ]; then
+    "$REPO_ROOT/perf/linux/audio-probe.sh" >"$OUT_DIR/audio-probe.json" 2>/dev/null || echo "SKIP: audio-probe (no sound device)" >&2
+  fi
+  if [ -x "$REPO_ROOT/perf/linux/net-probe.sh" ]; then
+    "$REPO_ROOT/perf/linux/net-probe.sh" >"$OUT_DIR/net-probe.json" 2>/dev/null || true
+  fi
+fi
+
 # 5. Deterministic per-frame & per-tick heap allocations
 cargo bench --bench alloc --locked >"$OUT_DIR/alloc.log" 2>&1
 
