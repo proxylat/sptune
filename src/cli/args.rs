@@ -444,4 +444,10 @@ pub fn backup_subcommand() -> Command {
         .action(ArgAction::SetTrue)
         .help("Also write a JSON file alongside each CSV"),
     )
+    .arg(
+      Arg::new("all-followed")
+        .long("all-followed")
+        .action(ArgAction::SetTrue)
+        .help("Include followed playlists owned by other users"),
+    )
 }
