@@ -1,0 +1,14 @@
+id: no-allow-suppression
+snapshots:
+  "#![allow(clippy::all)]\nfn main() {}\n":
+    labels:
+    - source: "#![allow(clippy::all)]"
+      style: primary
+      start: 0
+      end: 22
+  "#[allow(dead_code)]\nfn unused() {}\n":
+    labels:
+    - source: "#[allow(dead_code)]"
+      style: primary
+      start: 0
+      end: 19

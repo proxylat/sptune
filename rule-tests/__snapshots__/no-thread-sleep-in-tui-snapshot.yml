@@ -1,0 +1,8 @@
+id: no-thread-sleep-in-tui
+snapshots:
+  "std::thread::sleep(std::time::Duration::from_millis(10));\n":
+    labels:
+    - source: std::thread::sleep(std::time::Duration::from_millis(10))
+      style: primary
+      start: 0
+      end: 56

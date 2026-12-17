@@ -3,6 +3,16 @@ on:
   push:
     tags:
       - 'v*'
+  workflow_call:
+    inputs:
+      tag:
+        required: true
+        type: string
+  workflow_dispatch:
+    inputs:
+      tag:
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -15,19 +25,24 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
       - name: Assert tag matches Cargo.toml workspace version
         if: matrix.os == 'ubuntu-latest'
         shell: bash
+        env:
+          TAG_NAME: ${{ inputs.tag || github.ref_name }}
         run: |
           set -euo pipefail
-          TAG_VER="${GITHUB_REF_NAME#v}"
-          for manifest in Cargo.toml crates/*/Cargo.toml; do
-            CARGO_VER="$(awk -F'"' '/^\[package\]/{p=1} p && /^version *=/{print $2; exit}' "$manifest")"
-            if [ "$TAG_VER" != "$CARGO_VER" ]; then
-              echo "Tag ${GITHUB_REF_NAME} (${TAG_VER}) != ${manifest} (${CARGO_VER})" >&2
-              exit 1
-            fi
-          done
+          TAG_VER="${TAG_NAME#v}"
+          CARGO_VER="$(awk -F'"' '/^\[workspace\.package\]/{p=1} p && /^version *=/{print $2; exit}' Cargo.toml)"
+          if [ -z "$CARGO_VER" ]; then
+            CARGO_VER="$(awk -F'"' '/^\[package\]/{p=1} p && /^version *=/{print $2; exit}' Cargo.toml)"
+          fi
+          if [ "$TAG_VER" != "$CARGO_VER" ]; then
+            echo "Tag ${TAG_NAME} (${TAG_VER}) != Cargo.toml (${CARGO_VER})" >&2
+            exit 1
+          fi
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
         with:
           components: clippy
@@ -68,6 +83,8 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag || github.ref_name }}
       - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
@@ -79,7 +96,7 @@ jobs:
       - name: Package binary archive
         shell: bash
         env:
-          REF_NAME: ${{ github.ref_name }}
+          REF_NAME: ${{ inputs.tag || github.ref_name }}
           TARGET: ${{ matrix.target }}
           BIN_NAME: ${{ matrix.bin }}
           ARCHIVE: ${{ matrix.archive }}
@@ -97,8 +114,8 @@ jobs:
         shell: bash
         env:
           NFPM_ARCH: ${{ matrix.nfpm_arch }}
-          NFPM_VERSION: ${{ github.ref_name }}
-          REF_NAME: ${{ github.ref_name }}
+          NFPM_VERSION: ${{ inputs.tag || github.ref_name }}
+          REF_NAME: ${{ inputs.tag || github.ref_name }}
           TARGET: ${{ matrix.target }}
         run: |
           set -euo pipefail
@@ -116,7 +133,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: sptune-${{ matrix.target }}
-          path: sptune-${{ github.ref_name }}-${{ matrix.target }}.*
+          path: sptune-${{ inputs.tag || github.ref_name }}-${{ matrix.target }}.*
 
   publish:
     needs: build
@@ -135,5 +152,6 @@ jobs:
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
+          tag_name: ${{ inputs.tag || github.ref_name }}
           files: artifacts/*
           generate_release_notes: true

@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 METRIC_RE = re.compile(r"\[PERF_METRIC\]\s*(\{.*\})")
-IAI_NAME_RE = re.compile(r"^([a-zA-Z0-9_]+::[a-zA-Z0-9_:]+)\s*$")
+IAI_NAME_RE = re.compile(r"^([a-zA-Z0-9_]+::[a-zA-Z0-9_:]+(?:\s+[a-zA-Z0-9_-]+)?)(?::.*)?$")
 IAI_IR_RE = re.compile(r"^\s*Instructions:\s*([0-9]+)")
 IAI_CYC_RE = re.compile(r"^\s*Estimated Cycles:\s*([0-9]+)")
 
@@ -182,7 +182,7 @@ def summarize(out_dir, criterion_dir=None):
 
     summary = {
         "schema": "sptune.perf-summary/v1",
-        "timestamp_utc": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "timestamp_utc": datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "host": {
             "os": platform.system().lower(),
             **meta,

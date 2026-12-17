@@ -903,6 +903,7 @@ impl<'a> Network<'a> {
         if let Ok(mut pc) = self.playlist_cache.write() {
           pc.clear();
         }
+        crate::cover_art::clear_cache();
         let mut app = self.app.lock().await;
         app.playlist_uri_map.clear();
         app.set_status("Cache cleared", Some(2500));

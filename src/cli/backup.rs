@@ -3,7 +3,7 @@ use super::runner::CliApp;
 use anyhow::{anyhow, Result};
 use rspotify::{
   clients::{BaseClient, OAuthClient},
-  model::{Id, Market, PlayableItem, PlaylistId},
+  model::{Id, Market, PlayableItem, PlaylistId, SimplifiedPlaylist},
 };
 use std::{
   collections::HashSet,
@@ -35,16 +35,24 @@ struct TrackFields {
 }
 
 impl<'a> CliApp<'a> {
-  /// Export every playlist + Liked Songs to CSV (and optionally JSON).
-  /// Metadata only, never audio. Progress goes to stderr so stdout stays
-  /// a single summary line for scripts.
-  pub async fn backup(&mut self, dir: PathBuf, write_json: bool) -> Result<String> {
-    std::fs::create_dir_all(&dir)
-      .map_err(|e| anyhow!("cannot create dir '{}': {}", dir.display(), e))?;
-    let mut taken: HashSet<String> = HashSet::new();
-    let mut playlists_done = 0u32;
-    let mut tracks_total = 0u64;
-    let mut failed: Vec<String> = Vec::new();
+  /// Own playlists only, unless `all_followed` is set.
+  async fn fetch_backup_playlists(
+    &mut self,
+    all_followed: bool,
+  ) -> Result<Vec<SimplifiedPlaylist>> {
+    let own_user_id = if all_followed {
+      None
+    } else {
+      Some(
+        self
+          .net
+          .spotify
+          .me()
+          .await
+          .map_err(|e| anyhow!("failed to fetch current user: {}", e))?
+          .id,
+      )
+    };
 
     let mut all = Vec::new();
     loop {
@@ -61,6 +69,29 @@ impl<'a> CliApp<'a> {
       }
       tokio::time::sleep(Duration::from_millis(200)).await;
     }
+    if let Some(uid) = own_user_id.as_ref() {
+      all.retain(|p| &p.owner.id == uid);
+    }
+    Ok(all)
+  }
+
+  /// Export user-owned playlists + Liked Songs (or all followed with `all_followed`)
+  /// to CSV (and optionally JSON). Metadata only, never audio. Progress goes to
+  /// stderr so stdout stays a single summary line for scripts.
+  pub async fn backup(
+    &mut self,
+    dir: PathBuf,
+    write_json: bool,
+    all_followed: bool,
+  ) -> Result<String> {
+    std::fs::create_dir_all(&dir)
+      .map_err(|e| anyhow!("cannot create dir '{}': {}", dir.display(), e))?;
+    let mut taken: HashSet<String> = HashSet::new();
+    let mut playlists_done = 0u32;
+    let mut tracks_total = 0u64;
+    let mut failed: Vec<String> = Vec::new();
+
+    let all = self.fetch_backup_playlists(all_followed).await?;
 
     match self.fetch_all_saved_tracks().await {
       Ok(rows) if !rows.is_empty() => {

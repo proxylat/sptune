@@ -1,0 +1,9 @@
+id: no-danger-accept-invalid-certs
+valid:
+  - |
+    let client = reqwest::Client::builder().build();
+invalid:
+  - |
+    let client = reqwest::Client::builder()
+        .danger_accept_invalid_certs(true)
+        .build();

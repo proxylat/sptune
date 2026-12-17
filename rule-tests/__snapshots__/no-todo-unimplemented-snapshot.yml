@@ -1,0 +1,14 @@
+id: no-todo-unimplemented
+snapshots:
+  "fn pending() -> i32 {\n    todo!()\n}\n":
+    labels:
+    - source: todo!()
+      style: primary
+      start: 26
+      end: 33
+  "fn stub() -> i32 {\n    unimplemented!(\"later\")\n}\n":
+    labels:
+    - source: unimplemented!("later")
+      style: primary
+      start: 23
+      end: 46

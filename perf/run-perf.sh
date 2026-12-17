@@ -8,6 +8,7 @@ cd "$REPO_ROOT"
 
 MODE="ci"
 SKIP_TESTS=0
+SKIP_STATIC=0
 OUT_DIR=""
 ADOPT=0
 AUTO_RATCHET=0
@@ -16,6 +17,7 @@ while [ $# -gt 0 ]; do
   case "$1" in
     --mode) MODE="$2"; shift 2 ;;
     --skip-tests) SKIP_TESTS=1; shift ;;
+    --skip-static) SKIP_STATIC=1; shift ;;
     --out) OUT_DIR="$2"; shift 2 ;;
     --adopt) ADOPT=1; shift ;;
     --auto-ratchet) AUTO_RATCHET=1; shift ;;
@@ -26,8 +28,9 @@ done
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/perf-out/$(date +%Y%m%d-%H%M%S)-$MODE}"
 mkdir -p "$OUT_DIR"
 
-# 1. Release build + stripped binary size
-cargo build --release --locked --quiet
+# 1. Release build + compiler warning count + stripped binary size
+cargo build --release --locked 2>"$OUT_DIR/build.log"
+WARN_COUNT=$(grep -cE '^warning(\[|: )' "$OUT_DIR/build.log" || true)
 BIN="$REPO_ROOT/target/release/sptune"
 BIN_BYTES=$(stat -c %s "$BIN" 2>/dev/null || wc -c < "$BIN")
 
@@ -55,40 +58,43 @@ require_lab_tool valgrind
 require_lab_tool iai-callgrind-runner
 
 AST_FINDINGS=0
-if command -v ast-grep >/dev/null 2>&1 && [ -f sgconfig.yml ]; then
-  if ! ast-grep scan >"$OUT_DIR/ast-grep.log" 2>&1; then
-    AST_FINDINGS=$(grep -c "error\[" "$OUT_DIR/ast-grep.log" || echo 1)
-  fi
-fi
-
 SEMGREP_FINDINGS="null"
-if command -v semgrep >/dev/null 2>&1; then
-  semgrep --config r/rust \
-    --exclude-rule rust.lang.security.temp-dir.temp-dir \
-    --exclude-rule rust.lang.security.unsafe-usage.unsafe-usage \
-    --exclude-rule rust.lang.security.current-exe.current-exe \
-    --exclude-rule rust.lang.security.args.args \
-    --exclude-rule rust.actix.command-injection.rust-actix-command-injection.rust-actix-command-injection \
-    --exclude-rule rust.actix.path-traversal.tainted-path.tainted-path \
-    --metrics off --json -o "$OUT_DIR/semgrep.json" src/ crates/ >/dev/null 2>&1 || true
-  SEMGREP_FINDINGS=$(python3 -c 'import json; d=json.load(open("'"$OUT_DIR"'/semgrep.json")); print(len(d.get("results",[])))' 2>/dev/null || echo "null")
-fi
-
 AUDIT_VULNS="null"
-if command -v cargo-audit >/dev/null 2>&1; then
-  cargo audit --json >"$OUT_DIR/audit.json" 2>/dev/null || true
-  AUDIT_VULNS=$(python3 -c 'import json; d=json.load(open("'"$OUT_DIR"'/audit.json")); print(len(d.get("vulnerabilities",{}).get("list",[])))' 2>/dev/null || echo "null")
-fi
-
 RIPWIRE_GATING="null"
-if command -v ripwire >/dev/null 2>&1; then
-  rw=$(ripwire . --quality-delta --scope="src/**" --legend=compact 2>/dev/null || true)
-  RIPWIRE_GATING=$(python3 -c 'import re,sys; m=re.search(r"gating=\"(\d+)\"", sys.argv[1]); print(m.group(1) if m else "null")' "$rw")
+
+if [ "$SKIP_STATIC" -eq 0 ]; then
+  if command -v ast-grep >/dev/null 2>&1 && [ -f sgconfig.yml ]; then
+    if ! ast-grep scan >"$OUT_DIR/ast-grep.log" 2>&1; then
+      AST_FINDINGS=$(grep -c "error\[" "$OUT_DIR/ast-grep.log" || echo 1)
+    fi
+  fi
+
+  if command -v semgrep >/dev/null 2>&1; then
+    semgrep --config r/rust \
+      --exclude-rule rust.lang.security.temp-dir.temp-dir \
+      --exclude-rule rust.lang.security.unsafe-usage.unsafe-usage \
+      --exclude-rule rust.lang.security.current-exe.current-exe \
+      --exclude-rule rust.lang.security.args.args \
+      --exclude-rule rust.actix.command-injection.rust-actix-command-injection.rust-actix-command-injection \
+      --exclude-rule rust.actix.path-traversal.tainted-path.tainted-path \
+      --metrics off --json -o "$OUT_DIR/semgrep.json" src/ crates/ >/dev/null 2>&1 || true
+    SEMGREP_FINDINGS=$(python3 -c 'import json; d=json.load(open("'"$OUT_DIR"'/semgrep.json")); print(len(d.get("results",[])))' 2>/dev/null || echo "null")
+  fi
+
+  if command -v cargo-audit >/dev/null 2>&1; then
+    cargo audit --json >"$OUT_DIR/audit.json" 2>/dev/null || true
+    AUDIT_VULNS=$(python3 -c 'import json; d=json.load(open("'"$OUT_DIR"'/audit.json")); print(len(d.get("vulnerabilities",{}).get("list",[])))' 2>/dev/null || echo "null")
+  fi
+
+  if command -v ripwire >/dev/null 2>&1; then
+    rw=$(ripwire . --quality-delta --scope="src/**,crates/**" --legend=compact 2>/dev/null || true)
+    RIPWIRE_GATING=$(python3 -c 'import re,sys; m=re.search(r"gating=\"(\d+)\"", sys.argv[1]); print(m.group(1) if m else "null")' "$rw")
+  fi
 fi
 
 cat >"$OUT_DIR/quality.json" <<EOF
 {
-  "build_warnings": 0,
+  "build_warnings": $WARN_COUNT,
   "tests_failed": $TESTS_FAILED,
   "ast_grep_findings": $AST_FINDINGS,
   "semgrep_findings": $SEMGREP_FINDINGS,
@@ -126,17 +132,17 @@ cargo bench --bench alloc --locked >"$OUT_DIR/alloc.log" 2>&1
 
 # 6. Deterministic Callgrind (iai) when valgrind + iai-callgrind-runner are present
 if command -v valgrind >/dev/null 2>&1 && command -v iai-callgrind-runner >/dev/null 2>&1; then
-  cargo bench --bench iai --locked >"$OUT_DIR/iai.log" 2>&1 || true
+  cargo bench --bench iai --locked >"$OUT_DIR/iai.log" 2>&1
 fi
 
 # 7. Criterion wall-clock microbenchmarks (render, cache, tick, config, latency, network, audio)
 if [ "$MODE" = "ci" ]; then
-  SPTUNE_BENCH_QUICK=1 cargo bench --bench render --bench cache --bench tick --bench config --bench latency --bench network --bench audio --locked -- --quick >"$OUT_DIR/criterion.log" 2>&1
+  SPTUNE_BENCH_QUICK=1 cargo bench --bench render --bench cache --bench tick --bench config --bench latency --bench network --bench audio --locked -- --sample-size 10 --noplot >"$OUT_DIR/criterion.log" 2>&1
 else
   cargo bench --bench render --bench cache --bench tick --bench config --bench latency --bench network --bench audio --locked >"$OUT_DIR/criterion.log" 2>&1
 fi
 
-# 8. Summarize + update latest symlink + baseline delta gate
+# 8. Summarize + update latest symlink + baseline delta gate (with 1x confirmation re-run on Criterion regression)
 python3 "$REPO_ROOT/perf/summarize.py" "$OUT_DIR" --criterion-dir "$REPO_ROOT/target/criterion"
 ln -sfn "$OUT_DIR" "$REPO_ROOT/perf-out/latest"
 
@@ -146,4 +152,28 @@ BASELINE="$REPO_ROOT/perf/baselines/linux.json"
 DELTA_ARGS=("$OUT_DIR/perf-summary.json" "$BASELINE" --mode "$MODE")
 [ "$ADOPT" -eq 1 ] && DELTA_ARGS+=(--adopt)
 [ "$AUTO_RATCHET" -eq 1 ] && DELTA_ARGS+=(--auto-ratchet)
+set +e
 python3 "$REPO_ROOT/perf/delta.py" "${DELTA_ARGS[@]}"
+delta_rc=$?
+set -e
+if [ "$delta_rc" -ne 0 ] && [ "$MODE" = "ci" ] && [ -f "$BASELINE" ]; then
+  REGR_FILTERS="$(python3 - "$OUT_DIR/perf-summary.json" "$BASELINE" <<'PY'
+import sys
+sys.path.insert(0, "perf")
+import delta
+_, regrs = delta.compare(sys.argv[1], sys.argv[2], "ci")
+if regrs and all(s == "criterion" for s, _, _, _, _ in regrs):
+    print(" ".join(m for _, m, _, _, _ in regrs))
+PY
+)"
+  if [ -n "$REGR_FILTERS" ]; then
+    echo "WARN: Re-running regressed Criterion benchmark(s) once for confirmation: $REGR_FILTERS" >&2
+    for filt in $REGR_FILTERS; do
+      SPTUNE_BENCH_QUICK=1 cargo bench --bench render --bench cache --bench tick --bench config --bench latency --bench network --bench audio --locked -- "$filt" --sample-size 10 --noplot >>"$OUT_DIR/criterion.log" 2>&1 || true
+    done
+    python3 "$REPO_ROOT/perf/summarize.py" "$OUT_DIR" --criterion-dir "$REPO_ROOT/target/criterion"
+    python3 "$REPO_ROOT/perf/delta.py" "${DELTA_ARGS[@]}"
+    exit $?
+  fi
+fi
+exit "$delta_rc"

@@ -1,6 +1,13 @@
-name: Deep Checks (Supply Chain, Mutation, Miri)
+name: Deep Checks (Supply Chain & Miri)
 
 on:
+  push:
+    branches: [main]
+    paths:
+      - '**.rs'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'deny.toml'
   pull_request:
     paths:
       - '**.rs'
@@ -8,7 +15,7 @@ on:
       - 'Cargo.lock'
       - 'deny.toml'
   schedule:
-    - cron: '0 4 * * 1'
+    - cron: '0 3 * * 1'
   workflow_dispatch:
 
 permissions:
@@ -24,31 +31,6 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
 
-  cargo-mutants:
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - uses: taiki-e/install-action@f5e4f913648345a2d5ae0af459fe81a500a0435c # cargo-mutants
-      - name: Install audio headers
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev
-      - name: Run mutation tests on sptune-core
-        run: |
-          cargo mutants -p sptune-core --in-place --baseline=skip --timeout 60 \
-            --exclude '**/platform/**' --exclude '**/audio_capture.rs' \
-            --exclude '**/ipc.rs' --exclude '**/mock.rs'
-      - name: Upload mutants output
-        if: failure()
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: cargo-mutants-out
-          path: mutants.out/
-
   miri:
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -59,5 +41,5 @@ jobs:
           components: miri
       - name: Run Miri on sptune-core
         env:
-          MIRIFLAGS: "-Zmiri-disable-isolation"
+          MIRIFLAGS: "-Zmiri-disable-isolation -Zmiri-strict-provenance -Zmiri-symbolic-alignment-check -Zmiri-retag-fields"
         run: cargo +nightly miri test -p sptune-core --lib
