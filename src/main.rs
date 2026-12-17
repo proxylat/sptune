@@ -355,6 +355,7 @@ of the app. Beware that this comes at a CPU cost!",
   if matches.subcommand_name() == Some("clean-cache") {
     crate::library_cache::LibraryCache::new().clear();
     crate::playlist_cache::PlaylistCache::new().clear();
+    crate::cover_art::clear_cache();
     println!("Cache cleared.");
     return Ok(());
   }

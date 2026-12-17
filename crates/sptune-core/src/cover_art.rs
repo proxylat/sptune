@@ -617,6 +617,14 @@ pub fn now_playing(item: Option<&rspotify::model::PlayableItem>) -> Option<(Stri
   }
 }
 
+/// Delete all cached cover files under `~/.config/sptune/covers/`.
+pub fn clear_cache() {
+  let Some(dir) = dirs::home_dir().map(|h| h.join(".config").join("sptune").join("covers")) else {
+    return;
+  };
+  let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Content-addressed cache file for a cover URL (raw downloaded bytes).
 pub fn cache_file(url: &str) -> PathBuf {
   let mut h = DefaultHasher::new();
