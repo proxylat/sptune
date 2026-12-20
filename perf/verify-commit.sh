@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Mandatory pre-push verification gate for sptune:
-#   1. Parallel: Format + 0-warning clippy || Perf unit tests, ast-grep, semgrep, zizmor, pinact, cargo-deny, ripwire, ruff+bandit
+#   Standalone: delegates to `lab-check --full --all` (runs global secrets/zizmor/pinact/policy + this script)
+#   1. Parallel: Format + 0-warning clippy || Perf unit tests, ast-grep, semgrep, cargo-deny, ripwire, ruff+bandit
 #   2. Full locked test suite (-D warnings) + bench compile
 #   3. Perf harness + perf summary + baseline delta gate (--skip-static --auto-ratchet)
 set -euo pipefail
@@ -11,8 +12,11 @@ unset TERM_PROGRAM NO_COLOR WT_SESSION
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
+if [ "${LAB_CHECK_ACTIVE:-0}" != "1" ] && command -v lab-check >/dev/null 2>&1; then
+  exec lab-check --full --all
+fi
+
 ALLOW_PARTIAL="${SPTUNE_ALLOW_PARTIAL:-0}"
-VERBOSE="${LAB_VERBOSE:-0}"
 
 if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
   C_BOLD=$'\033[1m'; C_DIM=$'\033[2m'; C_GREEN=$'\033[32m'
@@ -23,25 +27,32 @@ fi
 
 SUB_PASS=0 SUB_WARN=0 SUB_FAIL=0
 
+print_subbox() {
+  local color="$1" badge="$2" name="$3" meta="$4" log_file="$5" empty_msg="$6"
+  printf '\n%s┌─ [%s] %s%s ────────────────────────────────────────%s\n' \
+    "$color" "$badge" "$name" "$meta" "$C_RESET"
+  if [ -n "$log_file" ] && [ -s "$log_file" ]; then
+    sed "s/^/${color}│${C_RESET} /" "$log_file"
+  else
+    printf '%s│%s %s\n' "$color" "$C_RESET" "$empty_msg"
+  fi
+  printf '%s└────────────────────────────────────────────────────────────%s\n' "$color" "$C_RESET"
+}
+
 report_subcheck() {
   local name="$1" rc="$2" log_file="$3"
   if [ "$rc" -ne 0 ]; then
     SUB_FAIL=$((SUB_FAIL + 1))
-    printf '%s  [FAIL] %s (exit %s)%s\n' "$C_RED" "$name" "$rc" "$C_RESET"
-    if [ -s "$log_file" ]; then cat "$log_file"; fi
+    print_subbox "$C_RED" "FAIL" "$name" " (exit ${rc})" "$log_file" "(no output — exit ${rc})"
     return 0
   fi
   if [ -s "$log_file" ] && grep -qE '(^|[[:space:]])(WARN:|WARN[[:space:]]|warning\[)' "$log_file" 2>/dev/null; then
     SUB_WARN=$((SUB_WARN + 1))
-    printf '%s  [WARN] %s%s\n' "$C_YELLOW" "$name" "$C_RESET"
-    cat "$log_file"
+    print_subbox "$C_YELLOW" "WARN" "$name" "" "$log_file" "(warning — exit 0)"
     return 0
   fi
   SUB_PASS=$((SUB_PASS + 1))
-  if [ "$VERBOSE" = "1" ]; then
-    printf '%s  [PASS] %s%s\n' "$C_GREEN" "$name" "$C_RESET"
-    if [ -s "$log_file" ]; then cat "$log_file"; fi
-  fi
+  print_subbox "$C_GREEN" "PASS" "$name" "" "$log_file" "(clean — 0 findings, exit 0)"
 }
 
 require_tool() {
@@ -104,20 +115,6 @@ pid_semgrep=$!
 pid_deny=$!
 
 (
-  if require_tool zizmor; then
-    zizmor --no-progress --persona=pedantic --min-severity=medium --min-confidence=medium --strict-collection .
-  fi
-) >"$LOG_DIR/zizmor.log" 2>&1 &
-pid_zizmor=$!
-
-(
-  if require_tool pinact; then
-    pinact run --fix=false --verify-comment
-  fi
-) >"$LOG_DIR/pinact.log" 2>&1 &
-pid_pinact=$!
-
-(
   if require_tool ripwire; then
     ripwire . --quality-delta --scope="src/**,crates/**" --legend=compact
   fi
@@ -140,8 +137,6 @@ wait "$pid_unittest"; rc_unittest=$?
 wait "$pid_astgrep"; rc_astgrep=$?
 wait "$pid_semgrep"; rc_semgrep=$?
 wait "$pid_deny"; rc_deny=$?
-wait "$pid_zizmor"; rc_zizmor=$?
-wait "$pid_pinact"; rc_pinact=$?
 wait "$pid_ripwire"; rc_ripwire=$?
 wait "$pid_py"; rc_py=$?
 set -e
@@ -151,8 +146,6 @@ report_subcheck "perf-unittest" "$rc_unittest" "$LOG_DIR/unittest.log"
 report_subcheck "ast-grep" "$rc_astgrep" "$LOG_DIR/ast-grep.log"
 report_subcheck "semgrep" "$rc_semgrep" "$LOG_DIR/semgrep.log"
 report_subcheck "cargo-deny" "$rc_deny" "$LOG_DIR/cargo-deny.log"
-report_subcheck "zizmor" "$rc_zizmor" "$LOG_DIR/zizmor.log"
-report_subcheck "pinact" "$rc_pinact" "$LOG_DIR/pinact.log"
 report_subcheck "ripwire" "$rc_ripwire" "$LOG_DIR/ripwire.log"
 report_subcheck "py-lint" "$rc_py" "$LOG_DIR/py-lint.log"
 
@@ -176,19 +169,14 @@ rc_perf=$?
 set -e
 if [ "$rc_perf" -ne 0 ]; then
   SUB_FAIL=$((SUB_FAIL + 1))
-  printf '%s  [FAIL] perf-delta (exit %s)%s\n' "$C_RED" "$rc_perf" "$C_RESET"
-  cat "$LOG_DIR/perf.log"
+  print_subbox "$C_RED" "FAIL" "perf-delta" " (exit ${rc_perf})" "$LOG_DIR/perf.log" "(no output — exit ${rc_perf})"
   exit 1
 elif grep -qE '(^|[[:space:]])WARN\b' "$LOG_DIR/perf.log" 2>/dev/null; then
   SUB_WARN=$((SUB_WARN + 1))
-  printf '%s  [WARN] perf-delta%s\n' "$C_YELLOW" "$C_RESET"
-  sed -n '/Performance & Quality Delta/,$p' "$LOG_DIR/perf.log"
+  print_subbox "$C_YELLOW" "WARN" "perf-delta" "" "$LOG_DIR/perf.log" "(warning — exit 0)"
 else
   SUB_PASS=$((SUB_PASS + 1))
-  if [ "$VERBOSE" = "1" ]; then
-    printf '%s  [PASS] perf-delta%s\n' "$C_GREEN" "$C_RESET"
-    cat "$LOG_DIR/perf.log"
-  fi
+  print_subbox "$C_GREEN" "PASS" "perf-delta" "" "$LOG_DIR/perf.log" "(clean — exit 0)"
 fi
 
 printf '  %ssptune verify: %s passed · %s warn · %s failed%s\n' \
