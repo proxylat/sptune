@@ -227,8 +227,12 @@ fn playlist_item_uri_one() {
   black_box(playlist_item_uri(black_box(&one)));
 }
 
-#[library_benchmark]
-fn lcg_rand_idx() {
+fn warm_lcg() {
+  black_box(rand_idx(10_000));
+}
+
+#[library_benchmark(setup = warm_lcg)]
+fn lcg_rand_idx(_: ()) {
   black_box(rand_idx(black_box(10_000)));
 }
 

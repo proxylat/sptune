@@ -60,8 +60,8 @@
     },
     {
       "name": "iai::cache_reads::lcg_rand_idx",
-      "ir": 144,
-      "est_cycles": 622
+      "ir": 47,
+      "est_cycles": 168
     },
     {
       "name": "iai::config_loads::config_load_keybindings keys",

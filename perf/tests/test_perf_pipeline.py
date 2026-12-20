@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import sys
 import tempfile
@@ -164,7 +166,10 @@ class TestPerfPipeline(unittest.TestCase):
                 "iai": [],
                 "alloc_metrics": [{"suite": "alloc", "name": "frame_bytes", "value": 80}],
             }), encoding="utf-8")
-            delta.main([str(cur), str(base), "--mode", "ci", "--auto-ratchet"])
+            err_buf = io.StringIO()
+            with contextlib.redirect_stderr(err_buf):
+                delta.main([str(cur), str(base), "--mode", "ci", "--auto-ratchet"])
+            self.assertIn("missing iai metrics", err_buf.getvalue())
             after = json.loads(base.read_text(encoding="utf-8"))
             self.assertEqual(after, base_obj)
 
