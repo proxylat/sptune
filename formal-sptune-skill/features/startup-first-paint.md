@@ -18,11 +18,3 @@ credentials needed.
   without panic (`RC=1`).
 - Empty `HOME` with `--mock` paints `Library`, `Playlists`, and Playbar within
   ~2s with zero auth prompts and zero files written under `$VHOME/.config/sptune/`.
-
-## Last verified
-
-2026-12-20 — `target/release/sptune`:
-- Empty `HOME`, piped stdin: exited `1` with PKCE setup instructions, no panic.
-- Dummy `client.yml` only: prompted `Enable headless playback with Soloist? [y/N]:`.
-- Dummy `client.yml` + `config.yml`: opened PKCE auth URL (`127.0.0.1:8888/callback`),
-  `0.0%` CPU / `11.9 MB` RSS waiting for callback, no `state.json` written.

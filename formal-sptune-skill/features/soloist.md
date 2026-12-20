@@ -21,8 +21,3 @@ no-autoplay transfer, and exit cleanup.
 
 - No auto-play on startup or device transfer (`backend/mod.rs`, `backend/playback.rs`).
 - Clean shutdown when `keep_running: false`; survives when `keep_running: true`.
-
-## Last verified
-
-2026-12-20 — `--setup-soloist` flag confirmed via `target/release/sptune --help`.
-Live Soloist WebSocket lifecycle pending `soloist` binary + `SOLOIST_API_KEY`.

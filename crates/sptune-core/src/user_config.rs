@@ -398,6 +398,7 @@ pub struct BehaviorConfigString {
   pub lastfm_api_key: Option<String>,
   pub experimental_playlist_covers: Option<bool>,
   pub player_event_hook: Option<String>,
+  pub cache_ttl_hours: Option<u64>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -439,6 +440,8 @@ pub struct BehaviorConfig {
   pub experimental_playlist_covers: bool,
   /// Optional shell command fired on track/playback changes with SPTUNE_* env vars.
   pub player_event_hook: Option<String>,
+  /// Disk cache TTL in hours for library, playlists, and cover art (default: 24, minimum: 1).
+  pub cache_ttl_hours: u64,
 }
 
 impl Default for BehaviorConfig {
@@ -474,6 +477,7 @@ impl Default for BehaviorConfig {
       lastfm_api_key: None,
       experimental_playlist_covers: false,
       player_event_hook: None,
+      cache_ttl_hours: 24,
     }
   }
 }
@@ -851,6 +855,9 @@ impl UserConfig {
     }
     if let Some(hook) = behavior_config.player_event_hook {
       self.behavior.player_event_hook = Some(hook);
+    }
+    if let Some(hours) = behavior_config.cache_ttl_hours {
+      self.behavior.cache_ttl_hours = hours.max(1);
     }
 
     if let Some(paused_icon) = behavior_config.paused_icon {

@@ -432,10 +432,12 @@ of the app. Beware that this comes at a CPU cost!",
   let (sync_io_tx, sync_io_rx) = std::sync::mpsc::channel::<IoEvent>();
 
   let mut restored_theme_index = None;
+  let config_cache_ttl_hours = user_config.behavior.cache_ttl_hours.max(1);
   let mut saved_state = if is_mock { None } else { SavedState::load() };
   if let Some(saved) = saved_state.as_ref() {
     if let Some(b) = saved.behavior.clone() {
       user_config.behavior = b;
+      user_config.behavior.cache_ttl_hours = config_cache_ttl_hours;
       user_config.behavior.playback_poll_secs =
         user_config.behavior.playback_poll_secs.clamp(1, 30);
       user_config.behavior.volume_increment = user_config.behavior.volume_increment.clamp(1, 25);
@@ -460,6 +462,8 @@ of the app. Beware that this comes at a CPU cost!",
       user_config.apply_truecolor_downgrade();
     }
   }
+
+  sptune_core::library_cache::set_cache_ttl_hours(user_config.behavior.cache_ttl_hours);
 
   let app = Arc::new(Mutex::new(App::new(
     sync_io_tx.clone(),

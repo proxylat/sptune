@@ -18,7 +18,3 @@ logged-in PKCE session and an active Spotify device.
 - Track title in playbar updates on `n` and `p`.
 - Refs: `crates/sptune-handlers/src/unfocused_keys.rs`,
   `crates/sptune-tui/src/`.
-
-## Last verified
-
-Not yet — requires live Spotify credentials.

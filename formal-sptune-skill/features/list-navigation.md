@@ -1,7 +1,7 @@
 # list-navigation
 
-Verify arrows, vim keys (`j`/`k`), and `Enter` navigation. Requires a cached
-PKCE token (works with `--mock` once authenticated, or a live session).
+Verify arrows, vim keys (`j`/`k`), and `Enter` navigation (`--mock` offline or
+a live PKCE session).
 
 ## Steps
 
@@ -15,7 +15,3 @@ PKCE token (works with `--mock` once authenticated, or a live session).
 - `Down`/`j` move selection down exactly one row; `Up`/`k` reverse it.
 - `Enter` opens the highlighted playlist/item view.
 - Refs: `crates/sptune-handlers/src/{library.rs,playlist.rs,track_table.rs}`.
-
-## Last verified
-
-Not yet — re-run with `--mock`.

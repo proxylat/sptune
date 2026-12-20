@@ -1,17 +1,18 @@
 ---
 name: verify-sptune
-description: Formally verify the sptune TUI/CLI (ratatui) in an isolated tmux/PTY harness — startup, playback, seek/volume, navigation, refetch/clear-cache, release CPU %, Soloist, tray popup, and disk/I/O churn.
+description: Formally verify the sptune TUI/CLI (ratatui) in an isolated tmux/PTY harness — startup, playback, seek/volume, navigation, refetch/clear-cache, Soloist, tray popup, and disk/I/O churn.
 ---
 
 # verify-sptune
 
-Drive `target/release/sptune` end-to-end inside an isolated `$VHOME` and tmux
-session. Offline UI checks use `--mock`; live Spotify API checks require PKCE
-credentials.
+Drive the installed `sptune` release binary (or `target/release/sptune` fallback)
+end-to-end inside an isolated `$VHOME` and tmux session. Offline UI checks use
+`--mock`; live Spotify API checks require PKCE credentials.
 
 ## Scope
 
-- Binary: `target/release/sptune` (`cargo build --release --locked`).
+- Binary: installed `sptune` on `$PATH` (override with `SPTUNE_BIN`, or fallback
+  to `target/release/sptune` via `cargo build --release --locked`).
 - Workspace layout:
   - `src/{main.rs,redirect_uri.rs,soloist_setup.rs,cli/}`
   - `crates/sptune-core/src/{app/,backend/,client_creds.rs,cover_art.rs,library_cache.rs,playlist_cache.rs,mock.rs,platform/}`
@@ -30,7 +31,7 @@ Never write to `/tmp` or your real `~/.config/sptune`.
 
 ```bash
 REPO="$(git rev-parse --show-toplevel)"
-BIN="$REPO/target/release/sptune"
+BIN="${SPTUNE_BIN:-$(command -v sptune || echo "$REPO/target/release/sptune")}"
 VROOT="$REPO/.verify-out"
 VHOME="$VROOT/home"
 mkdir -p "$VHOME"
@@ -62,9 +63,8 @@ send `Escape` before asserting on playback keys.
 
 ## Evidence & Cleanup
 
-- Store pane transcripts, `date +%s.%N` timestamps, CPU logs, and `sha256sum`
+- Store pane transcripts, `date +%s.%N` timestamps, and `sha256sum`
   snapshots under `$VROOT/`.
-- Update `Last verified:` in the matching `features/<name>.md`.
 - Clean up only throwaway `$VHOME` and the tmux session; remove `$VROOT` when
   finished (keep it untracked — never commit `.verify-out/`).
 

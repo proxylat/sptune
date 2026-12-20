@@ -110,7 +110,7 @@
     <ul>
       <li><strong>Official Spotify Web API only:</strong> Unlike clients that use unofficial protocols or bundle <code>librespot</code>, <code>sptune</code> uses only documented Spotify Web API endpoints with OAuth 2.0 PKCE (no client secret), avoiding account-ban risk.</li>
       <li><strong>Zero-FPS idle and sub-millisecond rendering:</strong> When paused and idle, <code>sptune</code> stops redrawing completely. While playing, the playbar redraws once per second when the visible second changes. Viewport-only table building and direct <code>Frame::buffer_mut()</code> writes render a 2,000-track playlist in ~0.78 ms.</li>
-      <li><strong>Minimal API traffic &amp; piggybacked sync:</strong> 7-day disk caches (<code>library_cache.json</code> and <code>playlists_v3/</code>) paint playlists, user profile, and saved libraries on frame 1. Every 15s while focused (0 calls when unfocused; instant on focus regain with 15s cooldown), a single <code>GET /v1/me/playlists?limit=50</code> request piggybacks two jobs at once: refreshing the sidebar list AND acting as a 50-playlist batch <code>snapshot_id</code> probe, eliminating separate per-playlist <code>GET /v1/playlists/{id}?fields=snapshot_id</code> roundtrips.</li>
+      <li><strong>Minimal API traffic &amp; piggybacked sync:</strong> Disk caches (<code>library_cache.json</code> and <code>playlists_v3/</code>, configurable TTL defaulting to 24h) paint playlists, user profile, and saved libraries on frame 1. Every 15s while focused (0 calls when unfocused; instant on focus regain with 15s cooldown), a single <code>GET /v1/me/playlists?limit=50</code> request piggybacks two jobs at once: refreshing the sidebar list AND acting as a 50-playlist batch <code>snapshot_id</code> probe, eliminating separate per-playlist <code>GET /v1/playlists/{id}?fields=snapshot_id</code> roundtrips.</li>
       <li><strong>Zero-token state updates:</strong> Linux MPRIS (<code>zbus</code>), Windows GSMTC (<code>win-gsmtc</code>), and local Soloist WebSockets push track and state changes without spending Web API rate-limit tokens.</li>
     </ul>
 
@@ -141,7 +141,7 @@
   (crates/sptune-core/backend)(media_watch / soloist_ws)  (core/platform/*)
   • rspotify PKCE client      • Linux zbus MPRIS          • Custom Chromium flags
   • Owned token refresh       • Windows win-gsmtc         • Suspend idle children
-  • LibraryCache (7d JSON)    • Soloist local WebSocket   • Trim working set RAM
+  • LibraryCache (24h JSON)   • Soloist local WebSocket   • Trim working set RAM
   • PlaylistCache (30 LRU)      (replaces 5s API poll)    • Linux cgroup v2 cap</pre>
       </div>
     </div>
@@ -152,7 +152,7 @@
         <tr><th>Capability</th><th>Implementation</th></tr>
         <tr><td>Authentication</td><td>OAuth 2.0 Authorization Code with PKCE via local callback server (<code>http://127.0.0.1:8888/callback</code>). Owned token refresh with <code>refresh_token</code> carry-over and poisoned-cache auto-recovery</td></tr>
         <tr><td>Playlist playback accuracy</td><td>Context playback uses <code>Offset::Uri</code> (<code>IoEvent::StartPlaybackAt</code>) rather than numeric indices, guaranteeing the exact song plays regardless of client-side sorting or unavailable tracks</td></tr>
-        <tr><td>Caching &amp; reconciliation</td><td><code>LibraryCache</code> (playlists, user profile, liked songs, albums, shows) and shared <code>PlaylistCache</code> (<code>playlists_v3/</code>, 30-playlist LRU, 7-day TTL). A piggybacked 15s <code>GET /v1/me/playlists?limit=50</code> sync doubles as a 50-playlist batch <code>snapshot_id</code> probe to live-reconcile external edits (tail appends and full replacements); bypassable with <code>--no-cache</code></td></tr>
+        <tr><td>Caching &amp; reconciliation</td><td><code>LibraryCache</code> (playlists, user profile, liked songs, albums, shows) and shared <code>PlaylistCache</code> (<code>playlists_v3/</code>, 30-playlist LRU, configurable TTL defaulting to 24h via <code>behavior.cache_ttl_hours</code>). A piggybacked 15s <code>GET /v1/me/playlists?limit=50</code> sync doubles as a 50-playlist batch <code>snapshot_id</code> probe to live-reconcile external edits (tail appends and full replacements); bypassable with <code>--no-cache</code></td></tr>
         <tr><td>Mouse &amp; keyboard parity</td><td>Single-click rows, headers (sort by Title/Artist/Album/Date Added/Length), draggable playbar scrubber, draggable scrollbars, draggable sidebar/library dividers, plus full vim-style remappable keys</td></tr>
         <tr><td>"For You" hub</td><td>Curated Made For You hub supporting user-added custom playlists via the Ctrl+V paste box</td></tr>
         <tr><td>Synced lyrics &amp; Music View</td><td>Press <kbd>Tab</kbd> (or click the playbar track title) to open the full-screen time-synced lyrics and track details view</td></tr>
@@ -623,7 +623,7 @@
         <tr><td><code>client.yml</code></td><td>Spotify PKCE <code>client_id</code>, callback <code>port</code> (default <code>8888</code>), and optional <code>soloist_api_key</code></td></tr>
         <tr><td><code>.spotify_token_cache.json</code></td><td>Cached OAuth 2.0 PKCE access &amp; refresh token (auto-refreshed with <code>refresh_token</code> carry-over)</td></tr>
         <tr><td><code>state.json</code></td><td>Single-save session snapshot written on clean exit (gear-menu toggles, sidebar dimensions, last page/sort/track, custom "For You" playlists)</td></tr>
-        <tr><td><code>library_cache.json</code> / <code>playlists_v3/</code></td><td>7-day metadata caches for library lists, user profile, and up to 30 LRU playlists</td></tr>
+        <tr><td><code>library_cache.json</code> / <code>playlists_v3/</code></td><td>Metadata caches for library lists, user profile, and up to 30 LRU playlists (default 24h TTL; configurable via <code>behavior.cache_ttl_hours</code>)</td></tr>
         <tr><td><code>chromium_flags.yml</code></td><td>Optional custom Chromium startup flags override for the official Spotify desktop app</td></tr>
         <tr><td><code>sptune.log</code></td><td>Timestamped runtime error &amp; warning log (auto-rotated to <code>sptune.log.old</code> at 1 MiB)</td></tr>
       </table>
@@ -645,6 +645,7 @@
         <tr><td><code>volume_increment:</code></td><td><code>10</code></td><td>Volume percentage step (<code>1..100</code>) for <kbd>-</kbd> and <kbd>+</kbd></td></tr>
         <tr><td><code>tick_rate_milliseconds:</code></td><td><code>250</code></td><td>Event loop tick interval in ms (must be <code>&lt; 1000</code>)</td></tr>
         <tr><td><code>playback_poll_secs:</code></td><td><code>5</code></td><td>Web API playback poll interval in seconds while playing (clamped <code>1..30</code>; suspended when Soloist WebSocket is active)</td></tr>
+        <tr><td><code>cache_ttl_hours:</code></td><td><code>24</code></td><td>Disk cache TTL in hours for library, playlists, and cover art (minimum <code>1</code>; e.g. <code>48</code>, <code>168</code>)</td></tr>
         <tr><td><code>lastfm_api_key:</code></td><td><code>null</code></td><td>Optional Last.fm API key to enrich Now Playing metadata alongside zero-config MusicBrainz lookups</td></tr>
         <tr><td><code>enable_mouse:</code></td><td><code>true</code></td><td>Enable mouse clicks, wheel scrolling, hover highlights, and drag gestures</td></tr>
         <tr><td><code>enable_animations:</code></td><td><code>true</code></td><td>Enable hover row highlights and interactive sidebar resize handles</td></tr>

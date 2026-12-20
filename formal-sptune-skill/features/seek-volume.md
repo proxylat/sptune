@@ -15,7 +15,3 @@ PKCE session and playing track.
 - Progress moves forward on `>` and backward on `<` (~5s step).
 - Volume changes by exactly 5% per `+`/`-`.
 - Refs: `crates/sptune-handlers/src/unfocused_keys.rs`.
-
-## Last verified
-
-Not yet — requires live Spotify credentials.

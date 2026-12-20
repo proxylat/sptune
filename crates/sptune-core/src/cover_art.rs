@@ -11,11 +11,8 @@ use std::time::SystemTime;
 use anyhow::{Context, Result};
 use image::DynamicImage;
 
-/// Disk cache TTL: temporary 24-hour cache for cover art (Spotify Developer Terms).
-pub const COVER_TTL_SECS: u64 = 24 * 3600;
-
 /// Maximum on-disk size for `~/.config/sptune/covers/` before oldest files are pruned.
-pub const COVER_DISK_CAP_BYTES: u64 = 50 * 1024 * 1024;
+pub const COVER_DISK_CAP_BYTES: u64 = 80 * 1024 * 1024;
 
 /// Detected terminal image protocol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -199,7 +196,7 @@ fn load_cached_thumb_at(path: &std::path::Path) -> Option<PreparedThumb> {
     .and_then(|m| m.modified())
     .ok()
     .and_then(|t| SystemTime::now().duration_since(t).ok())
-    .is_some_and(|age| age.as_secs() < COVER_TTL_SECS);
+    .is_some_and(|age| age.as_secs() < crate::library_cache::cache_ttl_secs());
   if !fresh {
     return None;
   }
@@ -588,10 +585,10 @@ pub fn draw_halfblock(f: &mut ratatui::Frame, area: ratatui::layout::Rect, img: 
   }
 }
 
-/// Largest dimension fetched images are downscaled to before caching.
-/// 320px is ample for terminal cover panels and cuts disk size ~75% vs raw 640px CDN bytes.
-const COVER_MAX_PX: u32 = 320;
-const COVER_JPEG_QUALITY: u8 = 82;
+/// Largest dimension fetched images are kept at before resizing.
+/// Covers <= 640px (Spotify's standard CDN size) are cached as raw CDN bytes with zero re-encoding.
+const COVER_MAX_PX: u32 = 640;
+const COVER_JPEG_QUALITY: u8 = 92;
 
 pub fn cache_dir() -> PathBuf {
   dirs::home_dir()
@@ -608,13 +605,17 @@ fn encode_cached_cover(img: &DynamicImage) -> Option<Vec<u8>> {
   Some(buf)
 }
 
-/// Evict expired cover files (> `COVER_TTL_SECS`) and enforce `COVER_DISK_CAP_BYTES` LRU.
+/// Evict expired cover files (> `cache_ttl_secs()`) and enforce `COVER_DISK_CAP_BYTES` LRU.
 pub fn prune_disk_cache() {
   let dir = cache_dir();
   if dir.as_os_str().is_empty() {
     return;
   }
-  prune_disk_cache_at(&dir, COVER_DISK_CAP_BYTES, COVER_TTL_SECS);
+  prune_disk_cache_at(
+    &dir,
+    COVER_DISK_CAP_BYTES,
+    crate::library_cache::cache_ttl_secs(),
+  );
 }
 
 fn prune_disk_cache_at(dir: &std::path::Path, max_bytes: u64, ttl_secs: u64) {
@@ -713,7 +714,7 @@ pub fn load_cached(url: &str) -> Option<DynamicImage> {
     .and_then(|m| m.modified())
     .ok()
     .and_then(|t| SystemTime::now().duration_since(t).ok())
-    .is_some_and(|age| age.as_secs() < COVER_TTL_SECS);
+    .is_some_and(|age| age.as_secs() < crate::library_cache::cache_ttl_secs());
   if !fresh {
     return None;
   }
@@ -732,25 +733,32 @@ pub async fn fetch(url: &str) -> Result<DynamicImage> {
     .await?;
   let owned = bytes.to_vec();
   let cache_path = cache_file(url);
-  let img = tokio::task::spawn_blocking(move || -> Result<DynamicImage> {
-    let img = image::load_from_memory(&owned)?;
-    let resized = if img.width() > COVER_MAX_PX || img.height() > COVER_MAX_PX {
-      img.resize(
-        COVER_MAX_PX,
-        COVER_MAX_PX,
-        image::imageops::FilterType::Triangle,
-      )
-    } else {
-      img
-    };
-    Ok(resized)
-  })
-  .await??;
-  let for_disk = img.clone();
-  // Compress & persist resized JPEG in the background so display never waits on disk I/O.
+  let (img, raw_bytes_if_unresized) =
+    tokio::task::spawn_blocking(move || -> Result<(DynamicImage, Option<Vec<u8>>)> {
+      let img = image::load_from_memory(&owned)?;
+      if img.width() > COVER_MAX_PX || img.height() > COVER_MAX_PX {
+        let resized = img.resize(
+          COVER_MAX_PX,
+          COVER_MAX_PX,
+          image::imageops::FilterType::Lanczos3,
+        );
+        Ok((resized, None))
+      } else {
+        Ok((img, Some(owned)))
+      }
+    })
+    .await??;
+  let for_disk = if raw_bytes_if_unresized.is_none() {
+    Some(img.clone())
+  } else {
+    None
+  };
+  // Persist raw CDN bytes (when <= 640px) or high-quality resized JPEG in the background.
   tokio::spawn(async move {
     let _ = tokio::task::spawn_blocking(move || {
-      if let Some(encoded) = encode_cached_cover(&for_disk) {
+      let bytes =
+        raw_bytes_if_unresized.or_else(|| for_disk.as_ref().and_then(encode_cached_cover));
+      if let Some(encoded) = bytes {
         if let Some(parent) = cache_path.parent() {
           let _ = std::fs::create_dir_all(parent);
         }
@@ -981,13 +989,26 @@ mod tests {
 
   #[test]
   fn encode_cached_cover_roundtrips_jpeg() {
-    let img = DynamicImage::new_rgb8(320, 320);
+    let img = DynamicImage::new_rgb8(640, 640);
     let encoded = encode_cached_cover(&img).expect("jpeg encode");
     assert!(!encoded.is_empty());
-    assert!(encoded.len() < 320 * 320 * 3);
+    assert!(encoded.len() < 640 * 640 * 3);
     let decoded = image::load_from_memory(&encoded).expect("jpeg decode");
-    assert_eq!(decoded.width(), 320);
-    assert_eq!(decoded.height(), 320);
+    assert_eq!(decoded.width(), 640);
+    assert_eq!(decoded.height(), 640);
+  }
+
+  #[test]
+  fn cache_ttl_hours_updates_and_clamps_minimum() {
+    crate::library_cache::set_cache_ttl_hours(0);
+    assert_eq!(crate::library_cache::cache_ttl_secs(), 3600);
+    crate::library_cache::set_cache_ttl_hours(48);
+    assert_eq!(crate::library_cache::cache_ttl_secs(), 48 * 3600);
+    crate::library_cache::set_cache_ttl_hours(24);
+    assert_eq!(
+      crate::library_cache::cache_ttl_secs(),
+      crate::library_cache::DEFAULT_CACHE_TTL_SECS
+    );
   }
 
   #[test]

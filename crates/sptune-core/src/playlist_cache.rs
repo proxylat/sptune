@@ -6,7 +6,7 @@ use std::{
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use crate::library_cache::CACHE_ENABLED;
+use crate::library_cache::{cache_ttl_secs, CACHE_ENABLED};
 use rspotify::model::{Id, PlaylistItem};
 use serde::{Deserialize, Serialize};
 
@@ -16,8 +16,6 @@ const CONFIG_DIR: &str = ".config";
 const APP_CONFIG_DIR: &str = "sptune";
 const PLAYLISTS_DIR: &str = "playlists_v3";
 const MAX_CACHED_PLAYLISTS: usize = 30;
-/// Entries older than this are evicted on load (temporary 24h cache).
-const CACHE_TTL_SECS: u64 = 24 * 3600;
 
 /// Strip unused Spotify metadata fields (URLs, markets, redundant album
 /// artists, extra cover thumbnails) from a cached item to cut disk & heap size.
@@ -74,8 +72,9 @@ pub fn playlist_item_uri(item: &PlaylistItem) -> Option<String> {
   }
 }
 
-/// Cached track list of a playlist, keyed by playlist id. Entries live 7
-/// days; the screen is served from cache and merged with a delta probe
+/// Cached track list of a playlist, keyed by playlist id. Entries expire
+/// after `cache_ttl_secs()` (default 24h); the screen is served from cache
+/// and merged with a delta probe
 // terms — only PlaylistItem/FullTrack metadata, no audio features; reconciled via snapshot_id tail probe; saved-check TTL caches ❤️ state
 /// (tail fetch) on open, so a changed playlist picks up new tracks only.
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
@@ -184,7 +183,7 @@ impl PlaylistCache {
     let file = self.playlist_file(key);
     if let Ok(contents) = fs::read_to_string(&file) {
       if let Ok(mut entry) = serde_json::from_str::<CachedPlaylist>(&contents) {
-        if now_secs().saturating_sub(entry.fetched_at) < CACHE_TTL_SECS {
+        if now_secs().saturating_sub(entry.fetched_at) < cache_ttl_secs() {
           for item in &mut entry.items {
             slim_playlist_item(item);
           }

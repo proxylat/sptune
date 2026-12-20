@@ -35,12 +35,6 @@ amplification, WAL growth, and periodic flushing.
 - **Excessive WAL growth:** 0 `.db-wal`/`.db-shm` files (sptune uses no SQLite).
 - **Periodic flushing:** 0 `fsync`/1s disk flushes during idle
   (`SavedState::save()` runs only on exit in `src/main.rs`).
-
-## Known Baseline / Findings
-
-- **2026-12-20 (`~/.config/sptune` = 122 MB):** `covers/` = **117 MB**
-  (`1,511` raw `.img` = 94 MB, `1,472` `.thumb` = 23 MB); `playlists_v3/` =
-  4.7 MB (13 files); `soloist/` = 1.1 MB; `library_cache.json` = 16 KB.
-  **Note:** `cover_art.rs` checks TTL on read only and has **no disk cap or
-  eviction** (`MAX_IMAGES = 200` is RAM-only). `LibraryCache::save()` has no
-  content-diff skip before rewriting.
+- **Cover cache bounds:** `covers/` enforces the 80 MB LRU cap and configured
+  TTL (`behavior.cache_ttl_hours`, default 24h) on startup via
+  `cover_art::prune_disk_cache()`.

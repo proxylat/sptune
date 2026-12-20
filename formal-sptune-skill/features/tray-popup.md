@@ -19,8 +19,3 @@ Verify the tray IPC bridge, `--mini-popup` toggle, and socket cleanup on exit.
   second TUI.
 - Transport actions propagate across `sptune-tray.sock`.
 - Socket file is deleted on exit.
-
-## Last verified
-
-2026-12-20 — `--mini-popup` flag confirmed via `target/release/sptune --help`.
-Interactive popover toggle pending graphical session with system tray.

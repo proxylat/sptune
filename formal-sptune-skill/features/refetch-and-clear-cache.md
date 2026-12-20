@@ -21,12 +21,5 @@ Verify sidebar refresh icons (`♻ `), danger-zone `Clear cache` row, and
 ## Pass Criteria
 
 - Sidebar `♻ ` icons match `crates/sptune-handlers/src/mouse/sidebar.rs`.
-- `library_cache.json` and `playlists_v3/` are removed (`covers/` removed once
-  PR #22 `cache/clear-covers` lands).
+- `library_cache.json`, `playlists_v3/`, and `covers/` are removed.
 - `client.yml`, `config.yml`, and `state.json` remain intact.
-
-## Last verified
-
-2026-12-20 — `HOME="$VHOME" target/release/sptune clean-cache` exited `0`,
-removed `library_cache.json` and `playlists_v3/`, and preserved `state.json`.
-Live `♻ ` refresh icon request-log check still pending PKCE session.
