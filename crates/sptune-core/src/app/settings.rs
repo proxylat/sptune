@@ -97,6 +97,9 @@ impl App {
       }
       20 => {
         self.user_config.spotify.suspend_children = !self.user_config.spotify.suspend_children;
+        self.processes_suspended = self.user_config.spotify.suspend_children;
+        self.suspend_paused = false;
+        self.dispatch(IoEvent::ToggleProcessSuspend);
       }
       21 => {
         self.user_config.spotify.trim_working_set = !self.user_config.spotify.trim_working_set;

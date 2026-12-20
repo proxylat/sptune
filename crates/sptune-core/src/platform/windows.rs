@@ -13,9 +13,10 @@ mod ffi {
   pub const PROCESS_SUSPEND_RESUME: u32 = 0x0800;
   pub const PROCESS_TERMINATE: u32 = 0x0001;
   pub const PROCESS_QUERY_INFORMATION: u32 = 0x0400;
+  pub const PROCESS_QUERY_LIMITED_INFORMATION: u32 = 0x1000;
   pub const PROCESS_SET_QUOTA: u32 = 0x0100;
-  pub const PROCESS_VM_READ: u32 = 0x0010;
   pub const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
+  pub const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
 
   #[link(name = "kernel32")]
   extern "system" {
@@ -26,13 +27,6 @@ mod ffi {
     pub fn GetConsoleMode(hConsoleHandle: Handle, lpMode: *mut u32) -> i32;
     pub fn SetConsoleMode(hConsoleHandle: Handle, dwMode: u32) -> i32;
     pub fn GetStdHandle(nStdHandle: u32) -> Handle;
-    pub fn ReadProcessMemory(
-      hProcess: Handle,
-      lpBaseAddress: *const c_void,
-      lpBuffer: *mut c_void,
-      nSize: usize,
-      lpNumberOfBytesRead: *mut usize,
-    ) -> i32;
     pub fn CreateToolhelp32Snapshot(dwFlags: u32, th32ProcessID: u32) -> Handle;
     pub fn TerminateProcess(hProcess: Handle, uExitCode: u32) -> i32;
     pub fn Process32FirstW(hSnapshot: Handle, lppe: *mut ProcessEntry32W) -> i32;
@@ -262,68 +256,60 @@ fn process_snapshot() -> Vec<(u32, u32, String)> {
   }
 }
 
-/// Read a process's command line via PEB -> ProcessParameters (x64 offsets),
-/// so the NetworkService exclusion works without WMI/PowerShell.
+/// Read a process's command line via `NtQueryInformationProcess(ProcessCommandLineInformation)`
+/// using `PROCESS_QUERY_LIMITED_INFORMATION`. Works for both 32-bit WoW64 and 64-bit processes
+/// without `PROCESS_VM_READ` or hardcoded PEB offsets.
 #[cfg(windows)]
 fn cmdline_of_pid(pid: u32) -> Option<String> {
   use std::ffi::c_void;
-  // SAFETY: Opens the target process handle, queries PBI via NtQueryInformationProcess, reads bounded PEB memory, and closes the handle.
+  // SAFETY: Opens the target process with limited query rights, queries ProcessCommandLineInformation
+  // into an owned aligned buffer, validates bounds before slicing, and closes the handle.
   unsafe {
-    let handle = ffi::OpenProcess(
-      ffi::PROCESS_QUERY_INFORMATION | ffi::PROCESS_VM_READ,
-      0,
-      pid,
-    );
+    let handle = ffi::OpenProcess(ffi::PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
     if handle.is_null() {
       return None;
     }
     let out = (|| {
       let nt_query = ffi::proc5("ntdll.dll", "NtQueryInformationProcess")?;
-      let read = |addr: usize, buf: &mut [u8]| -> bool {
-        let mut n: usize = 0;
-        ffi::ReadProcessMemory(
-          handle,
-          addr as *const c_void,
-          buf.as_mut_ptr() as *mut c_void,
-          buf.len(),
-          &mut n,
-        ) != 0
-          && n == buf.len()
-      };
-      // PROCESS_BASIC_INFORMATION: PebBaseAddress at offset 8 (x64)
-      let mut pbi = [0u8; 48];
+      let mut buf = vec![0u8; 4096];
       let mut ret_len: u32 = 0;
-      if nt_query(handle, 0, pbi.as_mut_ptr() as *mut c_void, 48, &mut ret_len) != 0 {
+      let mut status = nt_query(
+        handle,
+        ffi::PROCESS_COMMAND_LINE_INFORMATION,
+        buf.as_mut_ptr() as *mut c_void,
+        buf.len() as u32,
+        &mut ret_len,
+      );
+      if status != 0 && ret_len as usize > buf.len() && (ret_len as usize) <= 65536 {
+        buf.resize(ret_len as usize, 0);
+        status = nt_query(
+          handle,
+          ffi::PROCESS_COMMAND_LINE_INFORMATION,
+          buf.as_mut_ptr() as *mut c_void,
+          buf.len() as u32,
+          &mut ret_len,
+        );
+      }
+      if status != 0 || buf.len() < 16 {
         return None;
       }
-      let peb = usize::from_le_bytes(pbi[8..16].try_into().ok()?);
-      if peb == 0 {
-        return None;
-      }
-      // PEB: ProcessParameters pointer at 0x20 (x64)
-      let mut params_bytes = [0u8; 8];
-      if !read(peb + 0x20, &mut params_bytes) {
-        return None;
-      }
-      let params = usize::from_le_bytes(params_bytes);
-      if params == 0 {
-        return None;
-      }
-      // RTL_USER_PROCESS_PARAMETERS: CommandLine UNICODE_STRING at 0x70 (x64)
-      let mut us = [0u8; 16];
-      if !read(params + 0x70, &mut us) {
-        return None;
-      }
-      let len = u16::from_le_bytes(us[0..2].try_into().ok()?) as usize;
-      let buffer = usize::from_le_bytes(us[8..16].try_into().ok()?);
-      if len == 0 || buffer == 0 {
+      let len = u16::from_le_bytes([buf[0], buf[1]]) as usize;
+      if len == 0 {
         return Some(String::new());
       }
-      let mut raw = vec![0u8; len];
-      if !read(buffer, &mut raw) {
+      let ptr_off = std::mem::size_of::<usize>();
+      let buf_ptr = if ptr_off == 8 {
+        usize::from_le_bytes(buf[8..16].try_into().ok()?)
+      } else {
+        u32::from_le_bytes(buf[4..8].try_into().ok()?) as usize
+      };
+      let base = buf.as_ptr() as usize;
+      let start = buf_ptr.checked_sub(base)?;
+      let end = start.checked_add(len)?;
+      if end > buf.len() {
         return None;
       }
-      let wide: Vec<u16> = raw
+      let wide: Vec<u16> = buf[start..end]
         .as_chunks::<2>()
         .0
         .iter()
@@ -336,11 +322,10 @@ fn cmdline_of_pid(pid: u32) -> Option<String> {
   }
 }
 
-// Children of `root` as (pid, command line), from the Toolhelp snapshot.
-// Command lines are read per child only so the NetworkService exclusion
-// keeps working without WMI.
+/// Children of `root` as `(pid, Option<command line>)` from Toolhelp snapshot.
+/// Returns `None` when a child's command line cannot be queried so callers fail safe.
 #[cfg(windows)]
-pub fn descendants_of(root: u32) -> Vec<(u32, String)> {
+pub fn descendants_of(root: u32) -> Vec<(u32, Option<String>)> {
   let snapshot = process_snapshot();
   let mut children: std::collections::HashMap<u32, Vec<u32>> = std::collections::HashMap::new();
   for (pid, ppid, _) in &snapshot {
@@ -355,8 +340,7 @@ pub fn descendants_of(root: u32) -> Vec<(u32, String)> {
       for &child in kids {
         if visited.insert(child) {
           stack.push(child);
-          let cmd = cmdline_of_pid(child).unwrap_or_default();
-          result.push((child, cmd));
+          result.push((child, cmdline_of_pid(child)));
         }
       }
     }
@@ -391,12 +375,17 @@ pub fn suspend_only(pid: u32) {
 }
 
 #[cfg(windows)]
-pub fn resume_children_of(root: u32) {
+pub fn resume_children_of(root: u32, extra_pids: &[u32]) {
+  let mut pids: std::collections::HashSet<u32> = descendants_of(root)
+    .into_iter()
+    .map(|(pid, _)| pid)
+    .collect();
+  pids.extend(extra_pids.iter().copied());
   let mut ffi_ok = true;
   // SAFETY: Resolves NtResumeProcess from ntdll.dll and invokes it on owned descendant process handles.
   unsafe {
     if let Some(nt_resume) = ffi::system_proc("ntdll.dll", "NtResumeProcess") {
-      for (pid, _) in descendants_of(root) {
+      for pid in pids {
         if ffi::with_process(pid, |h| nt_resume(h)).unwrap_or(-1) != 0 {
           ffi_ok = false;
         }

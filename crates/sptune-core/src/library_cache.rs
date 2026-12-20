@@ -19,8 +19,8 @@ const CONFIG_DIR: &str = ".config";
 const APP_CONFIG_DIR: &str = "sptune";
 const CACHE_FILE: &str = "library_cache.json";
 const MAX_CACHED_LISTS: usize = 16;
-/// Entries older than this are evicted on load (ToS: no indefinite storage).
-const CACHE_TTL_SECS: u64 = 7 * 86400;
+/// Entries older than this are evicted on load (temporary 24h cache).
+const CACHE_TTL_SECS: u64 = 24 * 3600;
 
 /// Disk cache of whole "my library" lists (playlists, saved
 /// tracks/albums/shows), keyed by endpoint. Entries live 7 days; the

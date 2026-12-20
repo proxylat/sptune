@@ -184,11 +184,8 @@ impl<'a> CliApp<'a> {
         .map_err(|e| anyhow!(e))?;
       let total = page.total;
       for item in &page.items {
-        let added_by = item
-          .added_by
-          .as_ref()
-          .map(|u| u.id.id().to_string())
-          .unwrap_or_default();
+        // Omit third-party user IDs from default personal backup output.
+        let added_by = String::new();
         let added_at = item.added_at.map(|d| d.to_rfc3339()).unwrap_or_default();
         match item.item.as_ref() {
           Some(PlayableItem::Track(t)) => {

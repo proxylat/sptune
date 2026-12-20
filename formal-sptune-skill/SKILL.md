@@ -20,10 +20,9 @@ credentials.
 - Auth: OAuth 2.0 **PKCE only** (no `client_secret`), callback
   `http://127.0.0.1:8888/callback` (`src/redirect_uri.rs`,
   `crates/sptune-core/src/client_creds.rs`).
-- Offline showcase: `sptune --mock` skips `state.json` persistence and loads
-  placeholder playlists, tracks, and covers (`crates/sptune-core/src/mock.rs`),
-  but **still runs first-run setup & PKCE auth** if `client.yml`, `config.yml`,
-  or the cached token is missing (`src/main.rs`).
+- Offline showcase: `sptune --mock` is purely offline — skips `client.yml`,
+  Soloist setup, PKCE auth, `state.json`, and all Spotify HTTP calls, loading
+  placeholder playlists, tracks, and covers (`crates/sptune-core/src/mock.rs`).
 
 ## Isolation & Doctor
 
@@ -76,7 +75,6 @@ send `Escape` before asserting on playback keys.
 - `features/playback-play-pause.md` — `Space`, `n`/`p` playbar state (live)
 - `features/seek-volume.md` — `<`/`>` seek 5s, `-`/`+` volume 5% (live)
 - `features/refetch-and-clear-cache.md` — `♻ ` refresh icons, danger zone / `Clear cache`
-- `features/cpu-usage-release.md` — release `%CPU` / RSS in idle, focused, playing
 - `features/soloist.md` — Soloist setup, WS files, no-autoplay transfer, shutdown
 - `features/tray-popup.md` — tray IPC socket, `--mini-popup` toggle, cleanup
 - `features/disk-and-io-churn.md` — folder size, write churn/amp, WAL, periodic flush

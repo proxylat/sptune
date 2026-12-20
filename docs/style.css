@@ -36,6 +36,18 @@
   --toc-w: 224px;
 }
 
+.doc-icon {
+  display: inline-block;
+  width: 0.95em;
+  height: 0.95em;
+  vertical-align: -0.14em;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.75;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
 html[data-theme="light"] {
   /* Light theme: archival warm paper + crisp black ink + muted forest green */
   --bg: #faf9f5;

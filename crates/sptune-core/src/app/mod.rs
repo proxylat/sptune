@@ -202,8 +202,10 @@ pub struct App {
   pub request_log_gen: u64,
   pub startup_at: Instant,
   pub first_draw_ms: Option<u64>,
-  // Manual suspend state for the Spotify client's helper processes (playbar button + "Suspend/Re...
+  // Manual suspend state for the Spotify client's helper processes (playbar button + "Suspend/Resume").
   pub processes_suspended: bool,
+  // Session override: set true when user clicks Resume so the 4s sweeper does not re-suspend.
+  pub suspend_paused: bool,
   pub show_process_suspend: bool,
   pub desktop_notifications: bool,
   pub mock_mode: bool,
@@ -382,6 +384,7 @@ impl Default for App {
       theme_preset_index: None,
       dev_view: false,
       processes_suspended: false,
+      suspend_paused: false,
       show_process_suspend: false,
       desktop_notifications: true,
       mock_mode: false,
@@ -743,6 +746,7 @@ impl App {
   /// scan alone can take a second).
   pub fn toggle_process_suspend(&mut self) {
     self.processes_suspended = !self.processes_suspended;
+    self.suspend_paused = !self.processes_suspended;
     self.dispatch(IoEvent::ToggleProcessSuspend);
   }
 

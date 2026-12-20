@@ -16,8 +16,8 @@ const CONFIG_DIR: &str = ".config";
 const APP_CONFIG_DIR: &str = "sptune";
 const PLAYLISTS_DIR: &str = "playlists_v3";
 const MAX_CACHED_PLAYLISTS: usize = 30;
-/// Entries older than this are evicted on load (ToS: no indefinite storage).
-const CACHE_TTL_SECS: u64 = 7 * 86400;
+/// Entries older than this are evicted on load (temporary 24h cache).
+const CACHE_TTL_SECS: u64 = 24 * 3600;
 
 /// Strip unused Spotify metadata fields (URLs, markets, redundant album
 /// artists, extra cover thumbnails) from a cached item to cut disk & heap size.

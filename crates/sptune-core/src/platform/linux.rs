@@ -1,5 +1,4 @@
 use super::chromium_flags::is_network_service;
-use super::DEFAULT_SPOTIFY_MEMORY_LIMIT_MB;
 
 #[cfg(target_os = "linux")]
 fn cgroup_base() -> std::path::PathBuf {
@@ -17,35 +16,39 @@ fn cgroup_base() -> std::path::PathBuf {
 }
 
 #[cfg(target_os = "linux")]
-fn ensure_cgroup() -> Option<std::path::PathBuf> {
+fn ensure_cgroup(limit_mb: u32) -> Option<std::path::PathBuf> {
+  if limit_mb == 0 {
+    return None;
+  }
   let base = cgroup_base();
   let _ = std::fs::create_dir_all(&base);
-  // 150M
-  let max = format!("{}M", DEFAULT_SPOTIFY_MEMORY_LIMIT_MB);
+  let max = format!("{limit_mb}M");
   let _ = std::fs::write(base.join("memory.max"), &max);
-  // enable controllers if needed
   Some(base)
 }
 
 #[cfg(target_os = "linux")]
-pub fn apply_memory_limits(pids: &[(u32, String)]) {
-  // single 150MB cgroup for all except NetworkService
-  if let Some(base) = ensure_cgroup() {
+pub fn apply_memory_limits(pids: &[(u32, Option<String>)], limit_mb: u32) {
+  if let Some(base) = ensure_cgroup(limit_mb) {
     for (pid, cmd) in pids {
+      let Some(cmd) = cmd.as_deref() else {
+        continue;
+      };
       if is_network_service(cmd) {
         continue;
       }
       let _ = std::fs::write(base.join("cgroup.procs"), pid.to_string());
-      // fallback per-pid if cgroup write failed: prctl not implemented here
     }
   }
 }
 
-// compat overload for callers passing &[u32]
 #[cfg(target_os = "linux")]
-pub fn apply_memory_limits_pids(pids: &[u32]) {
-  let v: Vec<(u32, String)> = pids.iter().map(|p| (*p, String::new())).collect();
-  apply_memory_limits(&v);
+pub fn apply_memory_limits_pids(pids: &[u32], limit_mb: u32) {
+  if let Some(base) = ensure_cgroup(limit_mb) {
+    for pid in pids {
+      let _ = std::fs::write(base.join("cgroup.procs"), pid.to_string());
+    }
+  }
 }
 
 #[cfg(target_os = "linux")]
@@ -87,10 +90,10 @@ fn ppid_of(pid: u32) -> Option<u32> {
 }
 
 #[cfg(target_os = "linux")]
-pub fn descendants_of(root: u32) -> Vec<(u32, String)> {
+pub fn descendants_of(root: u32) -> Vec<(u32, Option<String>)> {
   use std::collections::{HashMap, HashSet};
   let mut ppid_map: HashMap<u32, Vec<u32>> = HashMap::new();
-  let mut cmd_map: HashMap<u32, String> = HashMap::new();
+  let mut cmd_map: HashMap<u32, Option<String>> = HashMap::new();
   let Ok(entries) = std::fs::read_dir("/proc") else {
     return Vec::new();
   };
@@ -100,7 +103,8 @@ pub fn descendants_of(root: u32) -> Vec<(u32, String)> {
     if let Ok(pid) = s.parse::<u32>() {
       if let Some(ppid) = ppid_of(pid) {
         ppid_map.entry(ppid).or_default().push(pid);
-        cmd_map.insert(pid, cmdline_of(pid));
+        let cmd = cmdline_of(pid);
+        cmd_map.insert(pid, (!cmd.trim().is_empty()).then_some(cmd));
       }
     }
   }
@@ -113,7 +117,7 @@ pub fn descendants_of(root: u32) -> Vec<(u32, String)> {
       for &child in children {
         if visited.insert(child) {
           stack.push(child);
-          let cmd = cmd_map.get(&child).cloned().unwrap_or_default();
+          let cmd = cmd_map.get(&child).cloned().flatten();
           result.push((child, cmd));
         }
       }
@@ -122,11 +126,16 @@ pub fn descendants_of(root: u32) -> Vec<(u32, String)> {
   result
 }
 
-// CONT is a no-op on running processes, so sweeping every descendant (even
-// ones sptune never stopped) is safe.
+// CONT is a no-op on running processes, so sweeping every descendant plus
+// previously suspended PIDs is safe.
 #[cfg(target_os = "linux")]
-pub fn resume_children_of(root: u32) {
-  for (pid, _) in descendants_of(root) {
+pub fn resume_children_of(root: u32, extra_pids: &[u32]) {
+  let mut pids: std::collections::HashSet<u32> = descendants_of(root)
+    .into_iter()
+    .map(|(pid, _)| pid)
+    .collect();
+  pids.extend(extra_pids.iter().copied());
+  for pid in pids {
     let _ = std::process::Command::new("kill")
       .args(["-CONT", &pid.to_string()])
       .output();
@@ -139,6 +148,26 @@ pub fn kill_process(pid: u32) {
   let _ = std::process::Command::new("kill")
     .args(["-KILL", &pid.to_string()])
     .output();
+}
+
+/// Terminate every running Spotify desktop process (used on exit when `auto_launch` is enabled).
+#[cfg(target_os = "linux")]
+pub fn kill_all() {
+  let self_pid = std::process::id();
+  let Ok(entries) = std::fs::read_dir("/proc") else {
+    return;
+  };
+  for entry in entries.flatten() {
+    if let Ok(pid) = entry.file_name().to_string_lossy().parse::<u32>() {
+      if pid == self_pid {
+        continue;
+      }
+      let cmd = cmdline_of(pid).to_lowercase();
+      if cmd.contains("spotify") && !cmd.contains("sptune") {
+        kill_process(pid);
+      }
+    }
+  }
 }
 
 // Terminate every process whose cmdline mentions spotify: CONT (a stopped
@@ -164,4 +193,4 @@ pub fn find_root_pid() -> Option<u32> {
 }
 
 #[cfg(not(target_os = "linux"))]
-pub fn apply_memory_limits(_pids: &[(u32, String)]) {}
+pub fn apply_memory_limits(_pids: &[(u32, Option<String>)], _limit_mb: u32) {}

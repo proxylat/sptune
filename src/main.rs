@@ -381,38 +381,52 @@ of the app. Beware that this comes at a CPU cost!",
   }
 
   let mut client_config = ClientConfig::new();
-  client_config.load_config()?;
-  let config_paths = client_config.get_or_build_paths()?;
+  let (config_paths, spotify, token_expiry) = if is_mock {
+    let spotify = AuthCodePkceSpotify::with_config(
+      Credentials::new_pkce("mock"),
+      OAuth::default(),
+      rspotify::Config {
+        token_cached: false,
+        token_refreshing: false,
+        ..Default::default()
+      },
+    );
+    (None, spotify, SystemTime::now() + Duration::from_secs(3600))
+  } else {
+    client_config.load_config()?;
+    let config_paths = client_config.get_or_build_paths()?;
 
-  // Soloist setup: explicit flag on any OS, or first run on Linux (fresh config.yml).
-  if matches.get_flag("setup-soloist") || (!had_config_file && cfg!(target_os = "linux")) {
-    crate::soloist_setup::run_setup(&mut client_config, &mut user_config).await?;
-  }
-
-  // Start authorization with spotify
-  let oauth = OAuth {
-    redirect_uri: client_config.get_redirect_uri(),
-    scopes: SCOPES.iter().map(|s| s.to_string()).collect(),
-    ..Default::default()
-  };
-  // PKCE-only: no client secret (Spotify TOS forbids secrets in native apps).
-  let creds = Credentials::new_pkce(&client_config.client_id);
-  let config = rspotify::Config {
-    cache_path: config_paths.token_cache_path,
-    token_cached: true,
-    // rspotify's auto_reauth calls PKCE refetch_token, which drops refresh_token (0.16.1) and pois...
-    token_refreshing: false,
-    ..Default::default()
-  };
-  let mut spotify = AuthCodePkceSpotify::with_config(creds, oauth, config);
-
-  let config_port = client_config.get_port();
-  let (spotify, token_expiry) = match get_token_auto(&mut spotify, config_port).await {
-    Some(token) => get_spotify(token, &client_config),
-    None => {
-      println!("\nSpotify auth failed");
-      return Ok(());
+    // Soloist setup: explicit flag on any OS, or first run on Linux (fresh config.yml).
+    if matches.get_flag("setup-soloist") || (!had_config_file && cfg!(target_os = "linux")) {
+      crate::soloist_setup::run_setup(&mut client_config, &mut user_config).await?;
     }
+
+    // Start authorization with spotify
+    let oauth = OAuth {
+      redirect_uri: client_config.get_redirect_uri(),
+      scopes: SCOPES.iter().map(|s| s.to_string()).collect(),
+      ..Default::default()
+    };
+    // PKCE-only: no client secret (Spotify TOS forbids secrets in native apps).
+    let creds = Credentials::new_pkce(&client_config.client_id);
+    let config = rspotify::Config {
+      cache_path: config_paths.token_cache_path.clone(),
+      token_cached: true,
+      // rspotify's auto_reauth calls PKCE refetch_token, which drops refresh_token (0.16.1) and poisons the cache.
+      token_refreshing: false,
+      ..Default::default()
+    };
+    let mut spotify = AuthCodePkceSpotify::with_config(creds, oauth, config);
+
+    let config_port = client_config.get_port();
+    let (spotify, token_expiry) = match get_token_auto(&mut spotify, config_port).await {
+      Some(token) => get_spotify(token, &client_config),
+      None => {
+        println!("\nSpotify auth failed");
+        return Ok(());
+      }
+    };
+    (Some(config_paths), spotify, token_expiry)
   };
 
   let (sync_io_tx, sync_io_rx) = std::sync::mpsc::channel::<IoEvent>();
@@ -534,14 +548,18 @@ of the app. Beware that this comes at a CPU cost!",
     mock::populate_mock_app(&mut app_guard);
   }
   app_guard.clamp_library_selection();
+  app_guard.processes_suspended = app_guard.user_config.spotify.suspend_children;
   let should_auto_launch = app_guard.user_config.spotify.auto_launch;
   let spotify_cfg = app_guard.user_config.spotify.clone();
   let soloist_cfg = app_guard.user_config.soloist.clone();
   drop(app_guard);
-  if should_auto_launch {
+  if !is_mock {
+    std::thread::spawn(crate::cover_art::prune_disk_cache);
+  }
+  if !is_mock && should_auto_launch {
     let _ = crate::platform::spotify::launch_if_not_running(&spotify_cfg);
   }
-  if soloist_cfg.enabled {
+  if !is_mock && soloist_cfg.enabled {
     let api_key = std::env::var("SOLOIST_API_KEY")
       .ok()
       .filter(|k| !k.trim().is_empty())
@@ -549,8 +567,8 @@ of the app. Beware that this comes at a CPU cost!",
     match api_key {
       Some(key) => {
         let app_dir: PathBuf = config_paths
-          .config_file_path
-          .parent()
+          .as_ref()
+          .and_then(|p| p.config_file_path.parent())
           .map(|p| p.to_path_buf())
           .or_else(|| dirs::config_dir().map(|d| d.join("sptune")))
           .unwrap_or_else(|| PathBuf::from(".").join("sptune"));
@@ -583,16 +601,17 @@ of the app. Beware that this comes at a CPU cost!",
       let sweeper_app = Arc::clone(&app);
       std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(4));
-        let (auto_suspend, trim, mem_limit, manual_suspended) = {
+        let (auto_suspend, suspend_paused, trim, mem_limit, manual_suspended) = {
           let guard = sweeper_app.blocking_lock();
           (
             guard.user_config.spotify.suspend_children,
+            guard.suspend_paused,
             guard.user_config.spotify.trim_working_set,
             guard.user_config.spotify.memory_limit_mb,
             guard.processes_suspended,
           )
         };
-        let suspend = auto_suspend || manual_suspended;
+        let suspend = (auto_suspend && !suspend_paused) || manual_suspended;
         if !(suspend || trim || mem_limit != 0) {
           continue;
         }
@@ -604,9 +623,9 @@ of the app. Beware that this comes at a CPU cost!",
           {
             let kids = crate::platform::linux::descendants_of(root);
             if kids.is_empty() {
-              crate::platform::linux::apply_memory_limits_pids(&[root]);
+              crate::platform::linux::apply_memory_limits_pids(&[root], mem_limit);
             } else {
-              crate::platform::linux::apply_memory_limits(&kids);
+              crate::platform::linux::apply_memory_limits(&kids, mem_limit);
             }
           }
         }
@@ -617,13 +636,17 @@ of the app. Beware that this comes at a CPU cost!",
       let mut network = Network::new(spotify, client_config, &app);
       start_tokio(sync_io_rx, &mut network);
     });
-    crate::platform::media_watch::spawn_media_watcher(sync_io_tx.clone());
+    if !is_mock {
+      crate::platform::media_watch::spawn_media_watcher(sync_io_tx.clone());
+    }
     crate::platform::tray_ipc::spawn(Arc::clone(&cloned_app));
     crate::platform::tray::spawn_tray(sync_io_tx.clone(), Arc::clone(&cloned_app));
-    if SystemTime::now() >= token_expiry {
-      let _ = sync_io_tx.send(IoEvent::RefreshAuthentication);
+    if !is_mock {
+      if SystemTime::now() >= token_expiry {
+        let _ = sync_io_tx.send(IoEvent::RefreshAuthentication);
+      }
+      let _ = sync_io_tx.send(IoEvent::GetCurrentPlayback);
     }
-    let _ = sync_io_tx.send(IoEvent::GetCurrentPlayback);
     if let Some(saved) = saved_state {
       if saved.volume.is_some()
         || saved.shuffle.is_some()
@@ -1048,13 +1071,23 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
   if crate::platform::window::was_hidden() {
     crate::platform::window::restore_from_tray();
   }
-  // Leave Spotify running on exit; resume any helper processes sptune suspended.
-  if let Some(root) = crate::platform::spotify::find_root_pid() {
-    crate::platform::spotify::resume_processes(root);
-  }
-  let keep_soloist = app.lock().await.user_config.soloist.keep_running;
-  if !keep_soloist {
-    crate::platform::soloist::kill_spawned();
+  let (auto_launch, keep_soloist, mock_mode) = {
+    let guard = app.lock().await;
+    (
+      guard.user_config.spotify.auto_launch,
+      guard.user_config.soloist.keep_running,
+      guard.mock_mode,
+    )
+  };
+  if !mock_mode {
+    if auto_launch {
+      crate::platform::spotify::kill_all();
+    } else if let Some(root) = crate::platform::spotify::find_root_pid() {
+      crate::platform::spotify::resume_processes(root);
+    }
+    if !keep_soloist {
+      crate::platform::soloist::kill_spawned();
+    }
   }
 
   {
