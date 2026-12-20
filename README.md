@@ -77,7 +77,9 @@ Package manager templates for Homebrew (`proxylat/homebrew-tap`), AUR (`sptune-b
 
 ## Docs
 
-- [Installation & auth](https://proxylat.github.io/sptune/#install) · [Features](https://proxylat.github.io/sptune/#tui) · [Keyboard shortcuts](https://proxylat.github.io/sptune/#keyboard) · [CLI](https://proxylat.github.io/sptune/#cli) · [Configuration](https://proxylat.github.io/sptune/#configuration) · [Benchmarks](bench.md) · [Perf & Profiling](PERF.md)
+- [Installation & auth](https://proxylat.github.io/sptune/#install) · [Features](https://proxylat.github.io/sptune/#tui) · [Keyboard shortcuts](https://proxylat.github.io/sptune/#keyboard) · [CLI](https://proxylat.github.io/sptune/#cli) · [Configuration](https://proxylat.github.io/sptune/#configuration) · [Benchmarks](BENCH.md) · [Perf & Profiling](PERF.md)
+
+This README is a short overview; the [docs site](docs/index.html) (`https://proxylat.github.io/sptune/`) is the full manual (not a 1:1 mirror).
 
 ## Credits
 
