@@ -284,9 +284,8 @@ library_benchmark_group!(
 
 main!(
   config = LibraryBenchmarkConfig::default()
-    // iai clears the env for runs by default; valgrind needs VALGRIND_LIB
-    // to locate its tool binaries on machines with a non-/usr install.
-    .env_clear(false)
+    // Keep env cleared for deterministic getenv() Ir; only pass VALGRIND_LIB.
+    .pass_through_env("VALGRIND_LIB")
     // PLAN.md CI rule: PR must not regress Ir by more than 2%.
     .tool(Callgrind::default().soft_limits([(EventKind::Ir, 2.0)]));
   library_benchmark_groups = cache_reads, config_loads, render);

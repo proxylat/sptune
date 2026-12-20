@@ -204,18 +204,30 @@ if [ "$MODE" = "lab" ]; then
 fi
 
 # 5. Deterministic per-frame & per-tick heap allocations
-cargo bench --bench alloc --locked >"$OUT_DIR/alloc.log" 2>&1
+if ! cargo bench --bench alloc --locked >"$OUT_DIR/alloc.log" 2>&1; then
+  cat "$OUT_DIR/alloc.log" >&2
+  exit 1
+fi
 
 # 6. Deterministic Callgrind (iai) when valgrind + iai-callgrind-runner are present
 if command -v valgrind >/dev/null 2>&1 && command -v iai-callgrind-runner >/dev/null 2>&1; then
-  cargo bench --bench iai --locked >"$OUT_DIR/iai.log" 2>&1
+  if ! cargo bench --bench iai --locked >"$OUT_DIR/iai.log" 2>&1; then
+    cat "$OUT_DIR/iai.log" >&2
+    exit 3
+  fi
 fi
 
 # 7. Criterion wall-clock microbenchmarks (render, cache, tick, config, latency, network, audio)
 if [ "$MODE" = "ci" ]; then
-  SPTUNE_BENCH_QUICK=1 cargo bench --bench render --bench cache --bench tick --bench config --bench latency --bench network --bench audio --locked -- --sample-size 10 --noplot >"$OUT_DIR/criterion.log" 2>&1
+  if ! SPTUNE_BENCH_QUICK=1 cargo bench --bench render --bench cache --bench tick --bench config --bench latency --bench network --bench audio --locked -- --sample-size 10 --noplot >"$OUT_DIR/criterion.log" 2>&1; then
+    cat "$OUT_DIR/criterion.log" >&2
+    exit 1
+  fi
 else
-  cargo bench --bench render --bench cache --bench tick --bench config --bench latency --bench network --bench audio --locked >"$OUT_DIR/criterion.log" 2>&1
+  if ! cargo bench --bench render --bench cache --bench tick --bench config --bench latency --bench network --bench audio --locked >"$OUT_DIR/criterion.log" 2>&1; then
+    cat "$OUT_DIR/criterion.log" >&2
+    exit 1
+  fi
 fi
 
 # 8. Summarize + update latest symlink + baseline delta gate (with 1x confirmation re-run on Criterion regression)
