@@ -77,7 +77,7 @@
   <section class="doc-page" id="page-overview">
     <header class="article-header">
       <h1 id="overview">Overview</h1>
-      <p class="article-lede">A companion Spotify terminal controller and scriptable CLI for Linux, Windows, and macOS (Apple Silicon). Adds vim-key workflow, WM automation, and low-CPU remote control on top of an official Spotify player using PKCE, temporary local caches, OS media watchers, Soloist WebSockets, and optional desktop tuning.</p>
+      <p class="article-lede">A companion Spotify terminal controller and scriptable CLI for Linux and Windows. Adds vim-key workflow, WM automation, and low-CPU remote control on top of an official Spotify player using PKCE, temporary local caches, OS media watchers, Soloist WebSockets, and optional desktop tuning.</p>
     </header>
 
     <h2 id="surfaces">Four capabilities in one binary</h2>
@@ -108,10 +108,10 @@
 
     <h2 id="design-goals">Design goals</h2>
     <ul>
-      <li><strong>Official Spotify Web API only:</strong> Unlike clients that use unofficial protocols or bundle <code>librespot</code>, <code>sptune</code> uses only documented Spotify Web API endpoints with OAuth 2.0 PKCE (no client secret), avoiding account-ban risk.</li>
-      <li><strong>Zero-FPS idle and sub-millisecond rendering:</strong> When paused and idle, <code>sptune</code> stops redrawing completely. While playing, the playbar redraws once per second when the visible second changes. Viewport-only table building and direct <code>Frame::buffer_mut()</code> writes render a 2,000-track playlist in ~0.78 ms.</li>
-      <li><strong>Minimal API traffic &amp; piggybacked sync:</strong> Disk caches (<code>library_cache.json</code> and <code>playlists_v3/</code>, configurable TTL defaulting to 24h) paint playlists, user profile, and saved libraries on frame 1. Every 15s while focused (0 calls when unfocused; instant on focus regain with 15s cooldown), a single <code>GET /v1/me/playlists?limit=50</code> request piggybacks two jobs at once: refreshing the sidebar list AND acting as a 50-playlist batch <code>snapshot_id</code> probe, eliminating separate per-playlist <code>GET /v1/playlists/{id}?fields=snapshot_id</code> roundtrips.</li>
-      <li><strong>Zero-token state updates:</strong> Linux MPRIS (<code>zbus</code>), Windows GSMTC (<code>win-gsmtc</code>), and local Soloist WebSockets push track and state changes without spending Web API rate-limit tokens.</li>
+      <li><strong>Official Spotify Web API only:</strong> <code>sptune</code> uses documented Spotify Web API endpoints with OAuth 2.0 PKCE (no client secret, no <code>librespot</code>, and no unofficial partner APIs).</li>
+      <li><strong>Low-CPU &amp; zero-FPS idle:</strong> Stops redrawing when paused and idle; redraws the playbar once per second while playing; suspends ticks and visualizer capture to ~0% CPU when unfocused (<code>FocusLost</code>/<code>FocusGained</code>). Viewport-only table building and direct <code>Frame::buffer_mut()</code> writes render a 2,000-track playlist in ~0.78 ms.</li>
+      <li><strong>Minimal API traffic &amp; piggybacked sync:</strong> Disk caches (<code>library_cache.json</code>, <code>playlists_v3/</code>, and <code>covers/</code> with an 80 MB LRU cap) default to a 24-hour TTL (configurable via <code>behavior.cache_ttl_hours</code>) and paint on frame 1. While focused, a 15-second <code>GET /v1/me/playlists?limit=50</code> request refreshes the sidebar and checks <code>snapshot_id</code> across 50 playlists at once (0 calls when unfocused; instant on focus regain with a 15s cooldown). Interactive playback controls run on a priority lane ahead of background syncs.</li>
+      <li><strong>Zero-token state updates:</strong> Linux MPRIS (<code>zbus</code>), Windows GSMTC (<code>win-gsmtc</code>), and Soloist local WebSockets push track and playback updates without spending Web API rate-limit tokens.</li>
     </ul>
 
     <h2 id="architecture">Architecture</h2>
@@ -151,7 +151,7 @@
       <table>
         <tr><th>Capability</th><th>Implementation</th></tr>
         <tr><td>Authentication</td><td>OAuth 2.0 Authorization Code with PKCE via local callback server (<code>http://127.0.0.1:8888/callback</code>). Owned token refresh with <code>refresh_token</code> carry-over and poisoned-cache auto-recovery</td></tr>
-        <tr><td>Playlist playback accuracy</td><td>Context playback uses <code>Offset::Uri</code> (<code>IoEvent::StartPlaybackAt</code>) rather than numeric indices, guaranteeing the exact song plays regardless of client-side sorting or unavailable tracks</td></tr>
+        <tr><td>Playlist playback accuracy</td><td>Context playback uses <code>Offset::Uri</code> (<code>IoEvent::StartPlaybackAt</code>) instead of numeric indices, so the selected song plays even with client-side sorting or unavailable tracks</td></tr>
         <tr><td>Caching &amp; reconciliation</td><td><code>LibraryCache</code> (playlists, user profile, liked songs, albums, shows) and shared <code>PlaylistCache</code> (<code>playlists_v3/</code>, 30-playlist LRU, configurable TTL defaulting to 24h via <code>behavior.cache_ttl_hours</code>). A piggybacked 15s <code>GET /v1/me/playlists?limit=50</code> sync doubles as a 50-playlist batch <code>snapshot_id</code> probe to live-reconcile external edits (tail appends and full replacements); bypassable with <code>--no-cache</code></td></tr>
         <tr><td>Mouse &amp; keyboard parity</td><td>Single-click rows, headers (sort by Title/Artist/Album/Date Added/Length), draggable playbar scrubber, draggable scrollbars, draggable sidebar/library dividers, plus full vim-style remappable keys</td></tr>
         <tr><td>"For You" hub</td><td>Curated Made For You hub supporting user-added custom playlists via the Ctrl+V paste box</td></tr>
@@ -195,12 +195,12 @@
         <tr><td><strong>OS Media Event Watcher</strong></td><td>Linux &amp; Windows</td><td>Linux: D-Bus <code>org.mpris.MediaPlayer2.spotify</code> via <code>zbus</code> (tokio runtime, zero background threads).<br />Windows: Global System Media Transport Controls via <code>win-gsmtc</code>. Wakes playbar on external track changes without spending API tokens.</td></tr>
         <tr><td><strong>Headless Soloist Playback</strong></td><td>Linux (x86_64 / ARM64 / Raspberry Pi)</td><td>Spawns <code>soloist</code> with an isolated data directory (<code>~/.config/sptune/soloist</code>) and connects to its local WebSocket (<code>ws.port</code>) via <code>tokio-tungstenite</code> for real-time state push.</td></tr>
         <tr><td><strong>Desktop Memory Limit</strong></td><td>Linux (cgroup v2)</td><td>Applies <code>memory.high</code> / <code>memory.max</code> limits (default <code>150 MB</code> when enabled) across Spotify's process tree via <code>/sys/fs/cgroup</code>.</td></tr>
-        <tr><td><strong>Child Process Suspend &amp; Trim</strong></td><td>Linux &amp; Windows</td><td>Sweeps Spotify helper processes every 4s to suspend non-essential renderers/utilities and trim working-set memory while preserving audio playback.</td></tr>
+        <tr><td><strong>Child Process Suspend &amp; Trim</strong></td><td>Linux &amp; Windows</td><td>Sweeps Spotify helper processes every 4s: terminates <code>--type=renderer</code> helpers first, suspends remaining non-network children (excluding <code>NetworkService</code>), and trims working-set memory while audio keeps playing.</td></tr>
       </table>
     </div>
 
     <div class="note-box">
-      <p><span class="note-label">No librespot</span><code>sptune</code> uses the official Spotify Web API only — no <code>librespot</code> or unofficial internal Spotify partner APIs.</p>
+      <p><span class="note-label">No librespot</span><code>sptune</code> uses the official Spotify Web API only (no <code>librespot</code> and no unofficial Spotify partner APIs).</p>
     </div>
 
     <h2 id="limitations">Limitations and constraints</h2>
@@ -211,7 +211,7 @@
           <span class="spec-marker"></span>
         </summary>
         <div class="spec-body">
-          <code>sptune</code> requires a <strong>Spotify Premium</strong> account. Spotify's official Web API restricts playback control endpoints (<code>play</code>, <code>pause</code>, <code>seek</code>, <code>transfer</code>, queue) and Soloist access to Premium accounts only — free-tier accounts cannot control playback.
+          <code>sptune</code> requires a <strong>Spotify Premium</strong> account. Spotify's official Web API restricts playback control endpoints (<code>play</code>, <code>pause</code>, <code>seek</code>, <code>transfer</code>, queue) and Soloist access to Premium accounts only; free-tier accounts cannot control playback.
         </div>
       </details>
 
@@ -796,7 +796,7 @@
         <tr><th>Step</th><th>Details</th></tr>
         <tr><td><strong>1. Generate your API key</strong></td><td>Visit <a href="https://developer.spotify.com/dashboard/soloist">developer.spotify.com/dashboard/soloist</a> (requires Spotify Premium) to generate your personal Soloist API key. Set it via <code>SOLOIST_API_KEY</code> in your environment or <code>soloist_api_key:</code> in <code>~/.config/sptune/client.yml</code>.</td></tr>
         <tr><td><strong>2. Install Soloist binary</strong></td><td>Let <code>sptune --setup-soloist</code> download the official archive for your CPU architecture, or download it from <a href="https://developer.spotify.com/documentation/soloist/reference/downloads-and-updates">Spotify Soloist Downloads</a> (do not redistribute) and place <code>soloist</code> on your <code>PATH</code>. <strong>Note: official Soloist builds expire after 90 days.</strong></td></tr>
-        <tr><td><strong>3. One-time LAN pairing</strong></td><td>On first launch, open the official Spotify <strong>desktop or mobile app</strong> on the same local network, open the <strong>Devices</strong> picker, and select <code>sptune</code> once — after that it stays paired and playback transfer works automatically. The web player cannot pair it because browsers cannot discover LAN devices.</td></tr>
+        <tr><td><strong>3. One-time LAN pairing</strong></td><td>On first launch, open the official Spotify <strong>desktop or mobile app</strong> on the same local network, open the <strong>Devices</strong> picker, and select <code>sptune</code> once. After that it stays paired and playback transfer works automatically. The web player cannot pair it because browsers cannot discover LAN devices.</td></tr>
       </table>
     </div>
 
@@ -806,7 +806,7 @@
     <p><code>sptune</code> connects to Soloist's local WebSocket server (discovered via <code>~/.config/sptune/soloist/ws.port</code>):</p>
     <ul>
       <li><strong>Zero-poll real-time updates &amp; local commands:</strong> Track metadata, playback position, play/pause state, volume, shuffle, and repeat are pushed over the local socket into <code>CurrentPlaybackContext</code>, and interactive playback commands are sent over the same low-latency connection.</li>
-      <li><strong>Automatic fallback:</strong> While Soloist is the active device, the 5-second Web API playback poll is suspended (<code>soloist_live = true</code>), saving API quota. If you transfer playback to another device or Soloist exits, <code>sptune</code> seamlessly resumes Web API polling.</li>
+      <li><strong>Automatic fallback:</strong> While Soloist is the active device, the 5-second Web API playback poll is suspended (<code>soloist_live = true</code>), saving API quota. If you transfer playback to another device or Soloist exits, <code>sptune</code> resumes Web API polling automatically.</li>
     </ul>
 
     <h2 id="soloist-config"><code>soloist:</code> <span class="cfg-badge">config.yml</span></h2>
@@ -842,10 +842,10 @@
     </header>
 
     <h2 id="desktop-overview">Why optimize the desktop client?</h2>
-    <p>If you use the official Spotify desktop client as your local audio output device while gaming or running heavy workloads, its stock Electron/Chromium process tree can consume hundreds of MB of RAM and background GPU/renderer CPU cycles, even when minimized. <code>sptune</code> includes built-in OS controls (<code>src/platform/</code>) to strip the desktop client down to a minimal audio engine.</p>
+    <p>If you use the official Spotify desktop client as your local audio output device while gaming or running heavy workloads, its stock Electron/Chromium process tree can consume hundreds of MB of RAM and background GPU/renderer CPU cycles, even when minimized. <code>sptune</code> includes built-in OS controls (<code>crates/sptune-core/src/platform/</code>) to trim the desktop client down to a minimal audio engine.</p>
 
     <div class="note-box">
-      <p><span class="note-label">ToS Note</span>Desktop Optimization features are strictly optional (all disabled by default) and operate locally via OS process/launch flags. Modifying or suspending the official Spotify desktop client may fall in a gray area under Spotify's Terms of Service — enable these toggles at your own discretion.</p>
+      <p><span class="note-label">ToS Note</span>Desktop Optimization features are optional (all disabled by default) and operate locally via OS process and launch flags. Modifying or suspending the official Spotify desktop client may fall in a gray area under Spotify's Terms of Service; enable these toggles at your own discretion.</p>
     </div>
 
     <div class="note-box">
@@ -857,12 +857,12 @@
     <div class="table-scroll">
       <table>
         <tr><th>Setting</th><th>What It Does</th></tr>
-        <tr><td><strong>Spotify auto-launch</strong></td><td>Starts the official Spotify desktop client automatically when <code>sptune</code> opens</td></tr>
+        <tr><td><strong>Spotify auto-launch</strong></td><td>Starts the official Spotify desktop client when <code>sptune</code> opens and exits Spotify when <code>sptune</code> closes</td></tr>
         <tr><td><strong>Use Chromium flags</strong></td><td>Launches Spotify with the lean flag preset (or your <code>~/.config/sptune/chromium_flags.yml</code> override)</td></tr>
-        <tr><td><strong>Suspend children</strong></td><td>Suspends idle Chromium renderer/helper processes on the 4-second sweeper while keeping audio playing</td></tr>
+        <tr><td><strong>Suspend children</strong></td><td>Kills <code>--type=renderer</code> helpers first, then suspends remaining non-network helper processes on the 4-second sweeper while keeping audio playing</td></tr>
         <tr><td><strong>Trim working set</strong></td><td>Periodically reclaims idle resident memory pages from Spotify's process tree</td></tr>
         <tr><td><strong>Memory limit (MB)</strong></td><td>Sets the Linux cgroup v2 memory cap across Spotify PIDs (default <code>150 MB</code>; <code>0</code> disables)</td></tr>
-        <tr><td><strong>Playbar <code>Processes</code> pill</strong></td><td>Click the <code>Processes</code> indicator in the playbar to suspend or resume Spotify helper processes immediately</td></tr>
+        <tr><td><strong>Playbar <code>Processes</code> pill</strong></td><td>Click the <code>Processes</code> indicator in the playbar to suspend or resume Spotify helper processes for the current session without changing your saved <code>suspend_children</code> setting</td></tr>
       </table>
     </div>
 

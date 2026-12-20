@@ -48,7 +48,7 @@ fn slim_playlist_item(item: &mut PlaylistItem) {
   }
 }
 
-#[cfg(all(target_env = "gnu", not(miri)))]
+#[cfg(all(target_os = "linux", target_env = "gnu", not(miri)))]
 fn trim_heap() {
   extern "C" {
     fn malloc_trim(pad: usize) -> i32;
@@ -60,7 +60,7 @@ fn trim_heap() {
   }
 }
 
-#[cfg(not(all(target_env = "gnu", not(miri))))]
+#[cfg(not(all(target_os = "linux", target_env = "gnu", not(miri))))]
 fn trim_heap() {}
 
 /// Stable identity of a playlist item (track or episode uri).

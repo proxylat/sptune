@@ -17,11 +17,13 @@ mod ffi {
   pub const PROCESS_SET_QUOTA: u32 = 0x0100;
   pub const TH32CS_SNAPPROCESS: u32 = 0x0000_0002;
   pub const PROCESS_COMMAND_LINE_INFORMATION: u32 = 60;
+  pub const STILL_ACTIVE: u32 = 259;
 
   #[link(name = "kernel32")]
   extern "system" {
     pub fn OpenProcess(dwDesiredAccess: u32, bInheritHandle: i32, dwProcessId: u32) -> Handle;
     pub fn CloseHandle(hObject: Handle) -> i32;
+    pub fn GetExitCodeProcess(hProcess: Handle, lpExitCode: *mut u32) -> i32;
     fn GetModuleHandleA(lpModuleName: *const i8) -> Handle;
     fn GetProcAddress(hModule: Handle, lpProcName: *const i8) -> *mut c_void;
     pub fn GetConsoleMode(hConsoleHandle: Handle, lpMode: *mut u32) -> i32;
@@ -416,18 +418,21 @@ pub fn kill_process(pid: u32) {
   }
 }
 
-/// True when the pid names a live process: OpenProcess probe, handle closed
-/// immediately. Used for the soloist shutdown prompt.
+/// True when the pid names a still-running process (`GetExitCodeProcess == STILL_ACTIVE`).
+/// Checking `OpenProcess` alone is insufficient on Windows because terminated processes
+/// stay in the handle table until the last handle closes.
 #[cfg(windows)]
 pub fn process_alive(pid: u32) -> bool {
-  // SAFETY: Probes process existence with OpenProcess and immediately closes non-null handles.
+  // SAFETY: Opens the process with limited query rights, queries its exit code, and closes the handle.
   unsafe {
-    let handle = ffi::OpenProcess(ffi::PROCESS_QUERY_INFORMATION, 0, pid);
+    let handle = ffi::OpenProcess(ffi::PROCESS_QUERY_LIMITED_INFORMATION, 0, pid);
     if handle.is_null() {
       return false;
     }
+    let mut exit_code: u32 = 0;
+    let ok = ffi::GetExitCodeProcess(handle, &mut exit_code) != 0;
     ffi::CloseHandle(handle);
-    true
+    ok && exit_code == ffi::STILL_ACTIVE
   }
 }
 
@@ -461,4 +466,73 @@ pub fn find_root_pid() -> Option<u32> {
     .collect();
   candidates.sort_unstable();
   candidates.into_iter().next()
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+  use super::*;
+  use std::process::Command;
+
+  fn spawn_tagged_sleeper(tag: &str) -> std::process::Child {
+    Command::new("cmd.exe")
+      .args(["/C", "ping -n 30 127.0.0.1 >nul & rem", tag])
+      .spawn()
+      .expect("spawn cmd.exe sleeper")
+  }
+
+  #[test]
+  fn win32_cmdline_suspend_resume_and_kill_live() {
+    let mut renderer = spawn_tagged_sleeper("--type=renderer");
+    let mut net =
+      spawn_tagged_sleeper("--type=utility --utility-sub-type=network.mojom.NetworkService");
+    let mut gpu = spawn_tagged_sleeper("--type=gpu-process");
+
+    // Let child processes finish PEB initialization.
+    std::thread::sleep(std::time::Duration::from_millis(250));
+
+    let r_pid = renderer.id();
+    let n_pid = net.id();
+    let g_pid = gpu.id();
+
+    let kids = descendants_of(std::process::id());
+    let find_cmd = |pid: u32| -> Option<String> {
+      kids
+        .iter()
+        .find(|(p, _)| *p == pid)
+        .and_then(|(_, c)| c.clone())
+    };
+
+    let r_cmd = find_cmd(r_pid).expect("NtQueryInformationProcess must read renderer cmdline");
+    let n_cmd = find_cmd(n_pid).expect("NtQueryInformationProcess must read net cmdline");
+    let g_cmd = find_cmd(g_pid).expect("NtQueryInformationProcess must read gpu cmdline");
+
+    assert!(r_cmd.contains("--type=renderer"), "got: {r_cmd}");
+    assert!(
+      is_network_service(&n_cmd),
+      "NetworkService must match: {n_cmd}"
+    );
+    assert!(
+      !is_network_service(&g_cmd),
+      "gpu-process must not match NetworkService: {g_cmd}"
+    );
+
+    // Trim, suspend, resume GPU helper; verify alive throughout.
+    trim_process(g_pid, &g_cmd);
+    suspend_only(g_pid);
+    assert!(process_alive(g_pid));
+    resume_children_of(std::process::id(), &[g_pid]);
+    assert!(process_alive(g_pid));
+
+    // Kill renderer first (matches sweep policy); verify dead while NetworkService stays alive.
+    kill_process(r_pid);
+    let _ = renderer.wait();
+    assert!(!process_alive(r_pid), "renderer must be terminated");
+    assert!(process_alive(n_pid), "NetworkService must remain alive");
+
+    // Clean up remaining test children.
+    kill_process(n_pid);
+    kill_process(g_pid);
+    let _ = net.wait();
+    let _ = gpu.wait();
+  }
 }
