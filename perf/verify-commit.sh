@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Mandatory pre-push verification gate for sptune:
-#   1. Parallel: Format + 0-warning clippy || Perf unit tests, ast-grep, semgrep, cargo-deny, ripwire, ruff+bandit
+#   1. Parallel: Format + 0-warning clippy || Perf unit tests, ast-grep, semgrep, zizmor, pinact, cargo-deny, ripwire, ruff+bandit
 #   2. Full locked test suite (-D warnings) + bench compile
 #   3. Perf harness + perf summary + baseline delta gate (--skip-static --auto-ratchet)
 set -euo pipefail
@@ -104,6 +104,20 @@ pid_semgrep=$!
 pid_deny=$!
 
 (
+  if require_tool zizmor; then
+    zizmor --no-progress --persona=pedantic --min-severity=medium --min-confidence=medium --strict-collection .
+  fi
+) >"$LOG_DIR/zizmor.log" 2>&1 &
+pid_zizmor=$!
+
+(
+  if require_tool pinact; then
+    pinact run --fix=false --verify-comment
+  fi
+) >"$LOG_DIR/pinact.log" 2>&1 &
+pid_pinact=$!
+
+(
   if require_tool ripwire; then
     ripwire . --quality-delta --scope="src/**,crates/**" --legend=compact
   fi
@@ -126,6 +140,8 @@ wait "$pid_unittest"; rc_unittest=$?
 wait "$pid_astgrep"; rc_astgrep=$?
 wait "$pid_semgrep"; rc_semgrep=$?
 wait "$pid_deny"; rc_deny=$?
+wait "$pid_zizmor"; rc_zizmor=$?
+wait "$pid_pinact"; rc_pinact=$?
 wait "$pid_ripwire"; rc_ripwire=$?
 wait "$pid_py"; rc_py=$?
 set -e
@@ -135,6 +151,8 @@ report_subcheck "perf-unittest" "$rc_unittest" "$LOG_DIR/unittest.log"
 report_subcheck "ast-grep" "$rc_astgrep" "$LOG_DIR/ast-grep.log"
 report_subcheck "semgrep" "$rc_semgrep" "$LOG_DIR/semgrep.log"
 report_subcheck "cargo-deny" "$rc_deny" "$LOG_DIR/cargo-deny.log"
+report_subcheck "zizmor" "$rc_zizmor" "$LOG_DIR/zizmor.log"
+report_subcheck "pinact" "$rc_pinact" "$LOG_DIR/pinact.log"
 report_subcheck "ripwire" "$rc_ripwire" "$LOG_DIR/ripwire.log"
 report_subcheck "py-lint" "$rc_py" "$LOG_DIR/py-lint.log"
 
