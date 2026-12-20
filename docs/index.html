@@ -152,7 +152,6 @@
       <table>
         <tr><th>Capability</th><th>Implementation</th></tr>
         <tr><td>Authentication</td><td>OAuth 2.0 Authorization Code with PKCE via local callback server (<code>http://127.0.0.1:8888/callback</code>). Owned token refresh with <code>refresh_token</code> carry-over and poisoned-cache auto-recovery</td></tr>
-        <tr><td>Playlist playback accuracy</td><td>Context playback uses <code>Offset::Uri</code> (<code>IoEvent::StartPlaybackAt</code>) rather than numeric indices, guaranteeing the exact song plays regardless of client-side sorting or unavailable tracks</td></tr>
         <tr><td>Caching &amp; reconciliation</td><td><code>LibraryCache</code> (playlists, user profile, liked songs, albums, shows) and shared <code>PlaylistCache</code> (<code>playlists_v3/</code>, 30-playlist LRU, 7-day TTL). A piggybacked 15s <code>GET /v1/me/playlists?limit=50</code> sync doubles as a 50-playlist batch <code>snapshot_id</code> probe to live-reconcile external edits (tail appends and full replacements); bypassable with <code>--no-cache</code></td></tr>
         <tr><td>Mouse &amp; keyboard parity</td><td>Single-click rows, headers (sort by Title/Artist/Album/Date Added/Length), draggable playbar scrubber, draggable scrollbars, draggable sidebar/library dividers, plus full vim-style remappable keys</td></tr>
         <tr><td>"For You" hub</td><td>Curated Made For You hub supporting user-added custom playlists via the Ctrl+V paste box</td></tr>
@@ -854,7 +853,7 @@
         <tr><td><strong>Use Chromium flags</strong></td><td>Launches Spotify with the lean flag preset (or your <code>~/.config/sptune/chromium_flags.yml</code> override)</td></tr>
         <tr><td><strong>Suspend children</strong></td><td>Suspends idle Chromium renderer/helper processes on the 4-second sweeper while keeping audio playing</td></tr>
         <tr><td><strong>Trim working set</strong></td><td>Periodically reclaims idle resident memory pages from Spotify's process tree</td></tr>
-        <tr><td><strong>Memory limit (MB)</strong></td><td>Sets the Linux cgroup v2 memory cap across Spotify PIDs (default <code>150 MB</code>; <code>0</code> disables)</td></tr>
+        <tr><td><strong>Memory limit (MB)</strong></td><td>Sets the Linux cgroup v2 memory cap across Spotify PIDs (default <code>0</code>, disabled)</td></tr>
         <tr><td><strong>Playbar <code>Processes</code> pill</strong></td><td>Click the <code>Processes</code> indicator in the playbar to suspend or resume Spotify helper processes immediately</td></tr>
       </table>
     </div>
@@ -883,7 +882,7 @@
         <tr><th>Mechanism</th><th>Platform</th><th>Behavior</th></tr>
         <tr><td><strong>Child Process Suspension (<code>suspend_children</code>)</strong></td><td>Linux &amp; Windows</td><td>Suspends non-audio Chromium child/renderer processes (<code>SIGSTOP</code> / <code>NtSuspendProcess</code>), tracking PIDs in an in-memory registry so each helper is suspended once and resumed cleanly when toggled. The playbar <code>Suspend/Resume Processes</code> pill is hidden by default; enable it from the <code>⚙️</code> Settings menu.</td></tr>
         <tr><td><strong>Working-Set Trim (<code>trim_working_set</code>)</strong></td><td>Linux &amp; Windows</td><td>Reclaims idle resident memory pages from Spotify's process tree (<code>EmptyWorkingSet</code> on Windows, <code>process_madvise</code> / page reclaim on Linux).</td></tr>
-        <tr><td><strong>cgroup v2 Memory Limit (<code>memory_limit_mb</code>)</strong></td><td>Linux</td><td>Places all Spotify PIDs into a dedicated user cgroup with <code>memory_limit_mb</code> (default <code>150 MB</code>), preventing Electron cache growth.</td></tr>
+        <tr><td><strong>cgroup v2 Memory Limit (<code>memory_limit_mb</code>)</strong></td><td>Linux</td><td>Places all Spotify PIDs into a dedicated user cgroup with <code>memory_limit_mb</code> (disabled by default: <code>0</code>), preventing Electron cache growth.</td></tr>
       </table>
     </div>
 
@@ -896,7 +895,7 @@
         <tr><td><code>use_chromium_flags:</code></td><td><code>false</code></td><td>Pass lean Chromium flags (or <code>~/.config/sptune/chromium_flags.yml</code>) when launching Spotify</td></tr>
         <tr><td><code>suspend_children:</code></td><td><code>false</code></td><td>Automatically suspend non-essential Spotify child processes in the 4s sweeper</td></tr>
         <tr><td><code>trim_working_set:</code></td><td><code>false</code></td><td>Periodically trim Spotify's resident working-set memory</td></tr>
-        <tr><td><code>memory_limit_mb:</code></td><td><code>150</code></td><td>Linux cgroup v2 memory cap in MiB (<code>0</code> disables the limit)</td></tr>
+        <tr><td><code>memory_limit_mb:</code></td><td><code>0</code></td><td>Linux cgroup v2 memory cap in MiB (<code>0</code> disables the limit)</td></tr>
       </table>
     </div>
 
