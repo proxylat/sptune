@@ -2,15 +2,7 @@ name: ci
 on:
   push:
     branches: [main]
-    paths-ignore:
-      - '**.md'
-      - 'LICENSE'
-      - 'docs/**'
   pull_request:
-    paths-ignore:
-      - '**.md'
-      - 'LICENSE'
-      - 'docs/**'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -23,9 +15,111 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  check:
-    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
+  changes:
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      is_pr: ${{ steps.detect.outputs.is_pr }}
+      rust: ${{ steps.detect.outputs.rust }}
+      rust_core: ${{ steps.detect.outputs.rust_core }}
+      benches: ${{ steps.detect.outputs.benches }}
+      perf: ${{ steps.detect.outputs.perf }}
+      python: ${{ steps.detect.outputs.python }}
+      rules: ${{ steps.detect.outputs.rules }}
+      deps: ${{ steps.detect.outputs.deps }}
+      workflows: ${{ steps.detect.outputs.workflows }}
+      web_docs: ${{ steps.detect.outputs.web_docs }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - name: Classify changed files
+        id: detect
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            {
+              echo "is_pr=false"
+              echo "rust=false"
+              echo "rust_core=false"
+              echo "benches=false"
+              echo "perf=false"
+              echo "python=false"
+              echo "rules=false"
+              echo "deps=false"
+              echo "workflows=false"
+              echo "web_docs=false"
+            } >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+
+          rust=false
+          rust_core=false
+          benches=false
+          perf=false
+          python=false
+          rules=false
+          deps=false
+          workflows=false
+          web_docs=false
+
+          while IFS= read -r f; do
+            [ -n "$f" ] || continue
+            case "$f" in
+              crates/sptune-core/*)
+                rust=true
+                rust_core=true
+                ;;
+              src/*|crates/*|*.rs|rustfmt.toml|rust-toolchain|rust-toolchain.toml)
+                rust=true
+                ;;
+              benches/*)
+                benches=true
+                ;;
+              perf/*)
+                perf=true
+                ;;
+              rules/*|rule-tests/*|sgconfig.yml)
+                rules=true
+                ;;
+              Cargo.toml|*/Cargo.toml|Cargo.lock|*/Cargo.lock|deny.toml|osv-scanner.toml)
+                deps=true
+                ;;
+              .github/*)
+                workflows=true
+                ;;
+              docs/*.js|docs/**/*.js|docs/*.mjs|docs/**/*.mjs|docs/*.html|docs/**/*.html|docs/*.css|docs/**/*.css)
+                web_docs=true
+                ;;
+            esac
+            case "$f" in
+              *.py) python=true ;;
+              Cargo.toml|*/Cargo.toml|Cargo.lock|*/Cargo.lock|deny.toml|osv-scanner.toml) deps=true ;;
+            esac
+          done < <(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")
+
+          {
+            echo "is_pr=true"
+            echo "rust=${rust}"
+            echo "rust_core=${rust_core}"
+            echo "benches=${benches}"
+            echo "perf=${perf}"
+            echo "python=${python}"
+            echo "rules=${rules}"
+            echo "deps=${deps}"
+            echo "workflows=${workflows}"
+            echo "web_docs=${web_docs}"
+          } >> "$GITHUB_OUTPUT"
+
+  check:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.benches == 'true' || needs.changes.outputs.deps == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
@@ -34,56 +128,71 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev
       - run: cargo fmt --all -- --check
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
       - run: cargo bench --no-run --locked
-      - run: python3 -m unittest discover -s perf/tests -v
 
   windows-check:
-    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.deps == 'true')
     runs-on: windows-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
   macos-check:
-    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.deps == 'true')
     runs-on: macos-latest
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
         with:
           components: clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
 
-  security-static:
-    if: github.event_name == 'pull_request' || !contains(github.event.head_commit.message, '(#')
+  code-static:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.rules == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.npm
+          path: |
+            ~/.local/npm
+            ~/.npm
           key: npm-ast-grep-0.51.0-${{ runner.os }}
       - name: ast-grep banked rules
         run: |
-          npm install -g @ast-grep/cli@0.51.0
+          set -euo pipefail
+          export npm_config_prefix="$HOME/.local/npm"
+          export PATH="$HOME/.local/npm/bin:$PATH"
+          command -v ast-grep >/dev/null 2>&1 || npm install -g @ast-grep/cli@0.51.0
           ast-grep scan && ast-grep test
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      - if: needs.changes.outputs.rust == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ~/.local/pipx
+          path: |
+            ~/.local/share/pipx
+            ~/.local/bin
           key: pipx-semgrep-1.188.0-${{ runner.os }}
       - name: semgrep r/rust
+        if: needs.changes.outputs.rust == 'true'
         run: |
-          pipx install 'semgrep==1.188.0'
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          command -v semgrep >/dev/null 2>&1 || pipx install 'semgrep==1.188.0'
           semgrep --config r/rust \
             --exclude-rule rust.lang.security.temp-dir.temp-dir \
             --exclude-rule rust.lang.security.unsafe-usage.unsafe-usage \
@@ -92,15 +201,24 @@ jobs:
             --exclude-rule rust.actix.command-injection.rust-actix-command-injection.rust-actix-command-injection \
             --exclude-rule rust.actix.path-traversal.tainted-path.tainted-path \
             --metrics off --disable-version-check --disable-nosem --error --json -o semgrep.json src/ crates/
+
+  wf-lint:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && needs.changes.outputs.workflows == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
         with:
-          tool: zizmor
+          tool: zizmor@1.33.1
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/go/bin
           key: go-pinact-5.0.2-${{ runner.os }}
       - name: Install pinact
         run: |
+          set -euo pipefail
           export PATH="$(go env GOPATH)/bin:$PATH"
           command -v pinact >/dev/null 2>&1 || go install github.com/suzuki-shunsuke/pinact/v5/cmd/pinact@v5.0.2
           echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
@@ -111,10 +229,57 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: pinact run --fix=false --verify-comment
 
-  iai-gate:
-    # PR must not regress iai instruction count (Ir) > 2%.
-    if: github.event_name == 'pull_request'
+  py-lint:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.python == 'true' || needs.changes.outputs.perf == 'true')
     runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.local/share/pipx
+            ~/.local/bin
+          key: pipx-py-lint-ruff-0.17.7-bandit-1.9.4-${{ runner.os }}
+      - name: Ruff, Bandit & perf unit tests
+        run: |
+          set -euo pipefail
+          export PATH="$HOME/.local/bin:$PATH"
+          command -v ruff >/dev/null 2>&1 || pipx install 'ruff==0.17.7'
+          command -v bandit >/dev/null 2>&1 || pipx install 'bandit==1.9.4'
+          ruff check perf/
+          bandit -q -ll -r perf/ -x perf/tests
+          python3 -m unittest discover -s perf/tests -v
+
+  web-docs:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && needs.changes.outputs.web_docs == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Syntax-check docs JS
+        run: |
+          set -euo pipefail
+          node --check docs/app.js
+
+  osv-scanner:
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && needs.changes.outputs.deps == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: OSV-Scanner dependency audit
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+
+  iai-gate:
+    # PR must not regress iai instruction count (Ir) > 2% or alloc > 5%.
+    needs: changes
+    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.benches == 'true' || needs.changes.outputs.deps == 'true')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
     env:
       CARGO_PROFILE_BENCH_DEBUG: "true"
       CARGO_PROFILE_BENCH_STRIP: "false"
@@ -140,7 +305,44 @@ jobs:
           IAI_VER: ${{ steps.iai-ver.outputs.version }}
         run: cargo install iai-callgrind-runner --version "$IAI_VER" --locked
       - name: deterministic alloc check
-        run: cargo bench --bench alloc --locked
+        run: |
+          set -euo pipefail
+          cargo bench --bench alloc --locked | tee alloc.log
+          python3 - <<'PY'
+          import json, sys
+          from pathlib import Path
+
+          sys.path.insert(0, "perf")
+          import delta, summarize
+
+          cur = summarize.parse_perf_metrics_log("alloc.log")
+          if not cur:
+              print("ERROR: alloc bench produced no [PERF_METRIC] lines", file=sys.stderr)
+              sys.exit(1)
+
+          base_data = json.loads(Path("perf/baselines/linux.json").read_text(encoding="utf-8"))
+          base_map = {
+              (x.get("suite", "alloc"), x["name"]): float(x["value"])
+              for x in base_data.get("alloc_metrics", [])
+              if x.get("value") is not None
+          }
+          failed = False
+          for item in cur:
+              key = (item.get("suite", "alloc"), item["name"])
+              cur_v = float(item["value"])
+              if key not in base_map:
+                  print(f"NEW alloc metric: {key[0]}::{key[1]} = {cur_v}")
+                  continue
+              base_v = base_map[key]
+              status = delta.classify("alloc", base_v, cur_v, "ci")
+              pct = ((cur_v - base_v) / base_v * 100.0) if base_v > 0 else 0.0
+              print(f"alloc {key[1]}: base={base_v:.0f} cur={cur_v:.0f} ({pct:+.1f}%) -> {status}")
+              if status == "REGR":
+                  failed = True
+          if failed:
+              print("FAILED: deterministic alloc regression exceeded +5% CI gate.", file=sys.stderr)
+              sys.exit(1)
+          PY
       - name: baseline base ref
         id: base
         env:
@@ -150,7 +352,7 @@ jobs:
           git checkout -q "$BASE_REF"
           base_ver="$(awk '/^name = "iai-callgrind"/{f=1;next} f && /^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)"
           if [ "$base_ver" = "$PR_IAI_VER" ]; then
-            cargo bench --bench iai -- --save-baseline=ci_base
+            cargo bench --bench iai --locked -- --save-baseline=ci_base
             echo "has_base=true" >> "$GITHUB_OUTPUT"
           else
             echo "Skipping base comparison: iai-callgrind changed ($base_ver -> $PR_IAI_VER)"
@@ -163,37 +365,54 @@ jobs:
         run: |
           git checkout -q "$TARGET_REF"
           if [ "$HAS_BASE" = "true" ]; then
-            cargo bench --bench iai -- --baseline=ci_base
+            cargo bench --bench iai --locked -- --baseline=ci_base
           else
-            cargo bench --bench iai
+            cargo bench --bench iai --locked
           fi
 
-  secrets-and-deps:
+  secrets:
     runs-on: ubuntu-latest
     timeout-minutes: 10
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+      - name: Cache gitleaks
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.local/gitleaks
+          key: ${{ runner.os }}-gitleaks-8.30.1
       - name: Gitleaks secret scan
-        uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          set -euo pipefail
+          GITLEAKS_DIR="$HOME/.local/gitleaks"
+          if [ ! -x "$GITLEAKS_DIR/gitleaks" ]; then
+            mkdir -p "$GITLEAKS_DIR"
+            TARBALL="${RUNNER_TEMP:-$GITLEAKS_DIR}/gitleaks.tar.gz"
+            curl -fsSL -o "$TARBALL" \
+              "https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz"
+            echo "551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  $TARBALL" | sha256sum -c -
+            tar -xzf "$TARBALL" -C "$GITLEAKS_DIR" gitleaks
+            rm -f "$TARBALL"
+          fi
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ] && [ -n "$HEAD_SHA" ]; then
+            "$GITLEAKS_DIR/gitleaks" git --redact --verbose --ignore-gitleaks-allow --log-opts="${BASE_SHA}..${HEAD_SHA}"
+          else
+            "$GITLEAKS_DIR/gitleaks" git --redact --verbose --ignore-gitleaks-allow
+          fi
       - name: TruffleHog secret scan
         uses: trufflesecurity/trufflehog@4ef51f69ca6347aaa76a5e64a87eac9c0c909f71 # v3.100.1
         with:
           extra_args: --results=verified,unknown --fail-on-scan-errors --no-ignore-tag
-      - name: OSV-Scanner dependency audit
-        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
 
   policy:
     if: github.actor != 'dependabot[bot]'
     runs-on: ubuntu-latest
     timeout-minutes: 5
-    permissions:
-      contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -255,4 +474,41 @@ jobs:
           if loc >= 500:
               print(f"::warning::Change touches {loc} lines (>=500 LOC); consider splitting.")
           sys.exit(1 if failed else 0)
+          PY
+
+  ci-gate:
+    if: always()
+    needs:
+      - changes
+      - secrets
+      - policy
+      - check
+      - windows-check
+      - macos-check
+      - code-static
+      - wf-lint
+      - py-lint
+      - web-docs
+      - osv-scanner
+      - iai-gate
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Verify all required checks passed or skipped
+        env:
+          NEEDS_JSON: ${{ toJson(needs) }}
+        run: |
+          python3 - <<'PY'
+          import json, os, sys
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          bad = []
+          for name, info in sorted(needs.items()):
+              res = info.get("result", "unknown")
+              print(f"{name}: {res}")
+              if res not in ("success", "skipped"):
+                  bad.append((name, res))
+          if bad:
+              print(f"FAILED: upstream job(s) failed or cancelled: {bad}", file=sys.stderr)
+              sys.exit(1)
           PY

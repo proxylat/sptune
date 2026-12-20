@@ -52,7 +52,7 @@ jobs:
       - name: Install Linux audio/dbus dev libs
         if: matrix.os == 'ubuntu-latest'
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev libdbus-1-dev
-      - run: cargo clippy --workspace --all-targets -- -D warnings
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
         env:
           RUSTFLAGS: "-D warnings"
@@ -124,8 +124,12 @@ jobs:
             amd64) NFPM_PKG_ARCH="x86_64" ;;
             arm64) NFPM_PKG_ARCH="arm64" ;;
           esac
-          curl -fsSL "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VER}/nfpm_${NFPM_VER}_Linux_${NFPM_PKG_ARCH}.tar.gz" \
-            | tar -xz -C . nfpm
+          NFPM_TAR="nfpm_${NFPM_VER}_Linux_${NFPM_PKG_ARCH}.tar.gz"
+          curl -fsSL -o "${NFPM_TAR}" "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VER}/${NFPM_TAR}"
+          curl -fsSL -o nfpm-checksums.txt "https://github.com/goreleaser/nfpm/releases/download/v${NFPM_VER}/checksums.txt"
+          grep -F "  ${NFPM_TAR}" nfpm-checksums.txt | sha256sum -c -
+          tar -xzf "${NFPM_TAR}" -C . nfpm
+          rm -f "${NFPM_TAR}" nfpm-checksums.txt
           export NFPM_VERSION="${NFPM_VERSION#v}"
           ./nfpm pkg --config packaging/nfpm.yaml --packager deb --target "sptune-${REF_NAME}-${TARGET}.deb"
           ./nfpm pkg --config packaging/nfpm.yaml --packager rpm --target "sptune-${REF_NAME}-${TARGET}.rpm"

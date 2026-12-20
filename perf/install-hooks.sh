@@ -1,8 +1,6 @@
 #!/usr/bin/env bash
-# Install git hooks from .githooks/ via core.hooksPath.
+# Deprecated: global ~/.config/git/hooks + lab-check already handle repository hooks.
 set -euo pipefail
 
-REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-chmod +x "$REPO_ROOT/.githooks/"* "$REPO_ROOT/perf/verify-commit.sh" "$REPO_ROOT/perf/run-perf.sh"
-git -C "$REPO_ROOT" config --local core.hooksPath .githooks
-echo "Configured core.hooksPath=.githooks"
+echo "WARN: perf/install-hooks.sh is deprecated. Global ~/.config/git/hooks and lab-check already handle git hooks; leaving core.hooksPath unchanged." >&2
+exit 0

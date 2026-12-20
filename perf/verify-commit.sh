@@ -121,15 +121,18 @@ pid_deny=$!
 ) >"$LOG_DIR/ripwire.log" 2>&1 &
 pid_ripwire=$!
 
-(
-  if require_tool ruff; then
-    ruff check perf/*.py
-  fi
-  if require_tool bandit; then
-    bandit -q -ll perf/*.py
-  fi
-) >"$LOG_DIR/py-lint.log" 2>&1 &
-pid_py=$!
+pid_py=""
+if [ "${LAB_CHECK_ACTIVE:-0}" != "1" ]; then
+  (
+    if require_tool ruff; then
+      ruff check perf/
+    fi
+    if require_tool bandit; then
+      bandit -q -ll -r perf/ -x perf/tests
+    fi
+  ) >"$LOG_DIR/py-lint.log" 2>&1 &
+  pid_py=$!
+fi
 
 set +e
 wait "$pid_fmt"; rc_fmt=$?
@@ -138,7 +141,9 @@ wait "$pid_astgrep"; rc_astgrep=$?
 wait "$pid_semgrep"; rc_semgrep=$?
 wait "$pid_deny"; rc_deny=$?
 wait "$pid_ripwire"; rc_ripwire=$?
-wait "$pid_py"; rc_py=$?
+if [ -n "$pid_py" ]; then
+  wait "$pid_py"; rc_py=$?
+fi
 set -e
 
 report_subcheck "fmt-clippy" "$rc_fmt" "$LOG_DIR/fmt-clippy.log"
@@ -147,7 +152,9 @@ report_subcheck "ast-grep" "$rc_astgrep" "$LOG_DIR/ast-grep.log"
 report_subcheck "semgrep" "$rc_semgrep" "$LOG_DIR/semgrep.log"
 report_subcheck "cargo-deny" "$rc_deny" "$LOG_DIR/cargo-deny.log"
 report_subcheck "ripwire" "$rc_ripwire" "$LOG_DIR/ripwire.log"
-report_subcheck "py-lint" "$rc_py" "$LOG_DIR/py-lint.log"
+if [ -n "$pid_py" ]; then
+  report_subcheck "py-lint" "$rc_py" "$LOG_DIR/py-lint.log"
+fi
 
 [ "$SUB_FAIL" -eq 0 ] || exit 1
 

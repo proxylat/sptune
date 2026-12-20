@@ -68,8 +68,8 @@ def extract_metrics(summary):
     if audio.get("latency_ms") is not None and audio["latency_ms"] > 0:
         out[("probe", "audio_latency_ms")] = (float(audio["latency_ms"]), "warn_pct")
     net = summary.get("net_probe", {})
-    if net.get("ttfb_ms") is not None and net["ttfb_ms"] > 0:
-        out[("probe", "net_latency_ms")] = (float(net["ttfb_ms"]), "warn_pct")
+    if net.get("ttfb_med_ms") is not None and net["ttfb_med_ms"] > 0:
+        out[("probe", "net_latency_ms")] = (float(net["ttfb_med_ms"]), "warn_pct")
 
     return out
 
@@ -218,6 +218,41 @@ def compare(current_path, baseline_path, mode):
     return table, regressions
 
 
+PRESERVED_QUALITY_FIELDS = ("semgrep_findings", "audit_vulns", "ripwire_gating")
+
+
+def can_auto_ratchet(cur_data, base_data):
+    """Return (ok, reason) ensuring cur_data is complete enough to overwrite base_data."""
+    base_iai = base_data.get("iai") or []
+    cur_iai = cur_data.get("iai") or []
+    if base_iai and not cur_iai:
+        return False, "missing iai metrics"
+    if len(cur_iai) < len(base_iai):
+        return False, f"fewer iai benchmarks ({len(cur_iai)} < {len(base_iai)})"
+    if len(cur_data.get("alloc_metrics") or []) < len(base_data.get("alloc_metrics") or []):
+        return False, "fewer alloc metrics than baseline"
+    if len(cur_data.get("criterion") or []) < len(base_data.get("criterion") or []):
+        return False, "fewer criterion benchmarks than baseline"
+
+    base_suites = {suite for suite, _ in extract_metrics(base_data)}
+    cur_suites = {suite for suite, _ in extract_metrics(cur_data)}
+    missing_suites = sorted(base_suites - cur_suites)
+    if missing_suites:
+        return False, f"missing suites: {', '.join(missing_suites)}"
+    return True, ""
+
+
+def merge_preserved_quality(cur_data, base_data):
+    """Preserve non-null quality fields from base_data when omitted in cur_data."""
+    merged = json.loads(json.dumps(cur_data))
+    base_q = base_data.get("quality") or {}
+    cur_q = merged.setdefault("quality", {})
+    for field in PRESERVED_QUALITY_FIELDS:
+        if cur_q.get(field) is None and base_q.get(field) is not None:
+            cur_q[field] = base_q[field]
+    return merged
+
+
 def main(argv):
     ap = argparse.ArgumentParser(description="Compare perf-summary.json against baseline")
     ap.add_argument("current", help="Path to current perf-summary.json")
@@ -256,7 +291,14 @@ def main(argv):
         has_warn = "\n" in table and " WARN" in table
         has_imp = " IMPROVED" in table
         if not has_warn and has_imp:
-            Path(args.baseline).write_text(Path(args.current).read_text(encoding="utf-8"), encoding="utf-8")
+            cur_data = json.loads(Path(args.current).read_text(encoding="utf-8"))
+            base_data = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
+            ok, reason = can_auto_ratchet(cur_data, base_data)
+            if not ok:
+                print(f"WARN: Skipping auto-ratchet ({reason}).", file=sys.stderr)
+                return
+            merged = merge_preserved_quality(cur_data, base_data)
+            Path(args.baseline).write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
             print(f"Auto-ratcheted {args.current} -> {args.baseline}")
 
 

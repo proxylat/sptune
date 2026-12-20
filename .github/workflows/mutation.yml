@@ -22,6 +22,10 @@ on:
 permissions:
   contents: read
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
   RUSTFLAGS: "-C link-arg=-fuse-ld=lld"
@@ -40,7 +44,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
       - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
         with:
-          tool: cargo-mutants
+          tool: cargo-mutants@27.1.0
       - name: Plan mutation shards for PR diff
         id: plan
         env:
@@ -77,7 +81,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
         with:
-          tool: cargo-mutants,nextest
+          tool: cargo-mutants@27.1.0,nextest@0.9
       - name: Install audio headers and lld
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev lld
       - name: Run diff-scoped pure-logic mutation tests
@@ -100,7 +104,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: ['1/4', '2/4', '3/4', '4/4']
+        shard: ['0/4', '1/4', '2/4', '3/4']
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -109,7 +113,7 @@ jobs:
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - uses: taiki-e/install-action@9f78f439ff4ba5688fff80825994fe9316579347 # v2.90.17
         with:
-          tool: cargo-mutants,nextest
+          tool: cargo-mutants@27.1.0,nextest@0.9
       - name: Install audio headers and lld
         run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev lld
       - name: Run sharded pure-logic mutation sweep

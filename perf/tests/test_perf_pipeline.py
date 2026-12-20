@@ -115,6 +115,59 @@ class TestPerfPipeline(unittest.TestCase):
         self.assertEqual(delta.classify("tcp_bytes", 1000.0, 1260.0, "ci"), "REGR")
         self.assertEqual(delta.classify("warn_pct", 10.0, 15.0, "ci"), "WARN")
 
+    def test_extract_net_probe_ttfb_med_ms(self):
+        metrics = delta.extract_metrics({"net_probe": {"ttfb_med_ms": 42.5}})
+        self.assertIn(("probe", "net_latency_ms"), metrics)
+        self.assertEqual(metrics[("probe", "net_latency_ms")], (42.5, "warn_pct"))
+
+    def test_auto_ratchet_preserves_non_null_quality_fields(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "base.json"
+            cur = Path(td) / "cur.json"
+            base.write_text(json.dumps({
+                "quality": {
+                    "build_warnings": 0,
+                    "semgrep_findings": 0,
+                    "audit_vulns": 0,
+                    "ripwire_gating": 1,
+                },
+                "iai": [{"name": "iai::render_frame", "ir": 1000}],
+            }), encoding="utf-8")
+            cur.write_text(json.dumps({
+                "quality": {
+                    "build_warnings": 0,
+                    "semgrep_findings": None,
+                    "audit_vulns": None,
+                    "ripwire_gating": None,
+                },
+                "iai": [{"name": "iai::render_frame", "ir": 900}],
+            }), encoding="utf-8")
+            delta.main([str(cur), str(base), "--mode", "ci", "--auto-ratchet"])
+            updated = json.loads(base.read_text(encoding="utf-8"))
+            self.assertEqual(updated["iai"][0]["ir"], 900)
+            self.assertEqual(updated["quality"]["semgrep_findings"], 0)
+            self.assertEqual(updated["quality"]["audit_vulns"], 0)
+            self.assertEqual(updated["quality"]["ripwire_gating"], 1)
+
+    def test_auto_ratchet_blocks_incomplete_summary(self):
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "base.json"
+            cur = Path(td) / "cur.json"
+            base_obj = {
+                "quality": {"build_warnings": 0},
+                "iai": [{"name": "iai::render_frame", "ir": 1000}],
+                "alloc_metrics": [{"suite": "alloc", "name": "frame_bytes", "value": 100}],
+            }
+            base.write_text(json.dumps(base_obj), encoding="utf-8")
+            cur.write_text(json.dumps({
+                "quality": {"build_warnings": 0},
+                "iai": [],
+                "alloc_metrics": [{"suite": "alloc", "name": "frame_bytes", "value": 80}],
+            }), encoding="utf-8")
+            delta.main([str(cur), str(base), "--mode", "ci", "--auto-ratchet"])
+            after = json.loads(base.read_text(encoding="utf-8"))
+            self.assertEqual(after, base_obj)
+
 
 if __name__ == "__main__":
     unittest.main()

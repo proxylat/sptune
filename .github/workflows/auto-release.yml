@@ -11,19 +11,19 @@ jobs:
   detect:
     if: "!contains(github.event.head_commit.message, '[skip ci]')"
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     permissions:
       contents: write
       pull-requests: read
     outputs:
-      should_release: ${{ steps.bump.outputs.should_release }}
+      should_release: ${{ steps.signal.outputs.should_release }}
       next_tag: ${{ steps.bump.outputs.next_tag }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-      - name: Detect release signal and bump version
-        id: bump
+      - name: Detect release signal
+        id: signal
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           HEAD_SHA: ${{ github.sha }}
@@ -49,11 +49,24 @@ jobs:
             echo "should_release=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-
+          echo "should_release=true" >> "$GITHUB_OUTPUT"
+          echo "bump=${bump}" >> "$GITHUB_OUTPUT"
+      - if: steps.signal.outputs.should_release == 'true'
+        uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Install Linux audio dev libs
+        if: steps.signal.outputs.should_release == 'true'
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev
+      - name: Bump version, commit, and tag
+        id: bump
+        if: steps.signal.outputs.should_release == 'true'
+        env:
+          BUMP: ${{ steps.signal.outputs.bump }}
+        run: |
+          set -euo pipefail
           latest="$(git tag -l 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | head -n 1 || true)"
           cur="${latest#v}"
           [ -n "$cur" ] || cur="0.0.0"
-          next_ver="$(python3 - "$cur" "$bump" <<'PY'
+          next_ver="$(python3 - "$cur" "$BUMP" <<'PY'
           import sys
           maj, min_, pat = (int(x) for x in sys.argv[1].split(".")[:3])
           b = sys.argv[2]
@@ -83,7 +96,6 @@ jobs:
           git tag -a "$next_tag" -m "release: ${next_tag}"
           git push origin main "$next_tag"
 
-          echo "should_release=true" >> "$GITHUB_OUTPUT"
           echo "next_tag=${next_tag}" >> "$GITHUB_OUTPUT"
 
   release:

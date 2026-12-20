@@ -6,7 +6,7 @@
 #   - valgrind --tool=massif (+ optional --with-dhat) heap profile
 #   - strace -c syscall histogram + optional rootless bpftrace (sched_switch + tcp_v4_connect)
 #   - Live audio & network probes
-set -uo pipefail
+set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
 WITH_DHAT=0
@@ -33,6 +33,13 @@ PARANOID=$(cat /proc/sys/kernel/perf_event_paranoid 2>/dev/null || echo 2)
 PMU_STATE="locked"
 if [ "$PARANOID" -le 1 ] 2>/dev/null; then
   PMU_STATE="unlocked"
+fi
+
+cat >"$OUT_DIR/meta.json" <<EOF
+{"pmu": "$PMU_STATE", "perf_event_paranoid": $PARANOID}
+EOF
+
+if [ "$PMU_STATE" = "unlocked" ]; then
   echo "PMU unlocked (perf_event_paranoid=$PARANOID) — hardware cycles/IPC/cache-misses enabled."
   perf stat -x, -e cycles,instructions,cache-misses,branch-misses,context-switches \
     -o "$OUT_DIR/perf-stat.csv" \
@@ -41,10 +48,6 @@ else
   echo "PMU locked (perf_event_paranoid=$PARANOID) — unlock with: sudo sysctl kernel.perf_event_paranoid=1 kernel.kptr_restrict=0"
   bash "$REPO_ROOT/perf/run-perf.sh" --mode lab --out "$OUT_DIR"
 fi
-
-cat >"$OUT_DIR/meta.json" <<EOF
-{"pmu": "$PMU_STATE", "perf_event_paranoid": $PARANOID}
-EOF
 
 BIN="$REPO_ROOT/target/release/sptune"
 
@@ -83,10 +86,3 @@ if command -v bpftrace >/dev/null 2>&1 && { [ "$(id -u)" -eq 0 ] || getcap "$(co
     kprobe:tcp_v4_connect { @tcp_connect[comm] = count(); }
   ' >"$OUT_DIR/bare/bpftrace.log" 2>&1 || true
 fi
-
-# Audio & network probes
-bash "$REPO_ROOT/perf/linux/audio-probe.sh" >"$OUT_DIR/audio-probe.json"
-bash "$REPO_ROOT/perf/linux/net-probe.sh" >"$OUT_DIR/net-probe.json"
-
-python3 "$REPO_ROOT/perf/summarize.py" "$OUT_DIR" --criterion-dir "$REPO_ROOT/target/criterion"
-python3 "$REPO_ROOT/perf/delta.py" "$OUT_DIR/perf-summary.json" "$REPO_ROOT/perf/baselines/lab-linux.json" --mode lab

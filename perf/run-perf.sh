@@ -80,17 +80,17 @@ if [ "$SKIP_STATIC" -eq 0 ]; then
       --exclude-rule rust.lang.security.args.args \
       --exclude-rule rust.actix.command-injection.rust-actix-command-injection.rust-actix-command-injection \
       --exclude-rule rust.actix.path-traversal.tainted-path.tainted-path \
-      --metrics off --json -o "$OUT_DIR/semgrep.json" src/ crates/ >/dev/null 2>&1 || true
-    SEMGREP_FINDINGS=$(python3 -c 'import json; d=json.load(open("'"$OUT_DIR"'/semgrep.json")); print(len(d.get("results",[])))' 2>/dev/null || echo "null")
+      --metrics off --disable-version-check --disable-nosem --json -o "$OUT_DIR/semgrep.json" src/ crates/ >/dev/null
+    SEMGREP_FINDINGS=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d.get("results",[])))' "$OUT_DIR/semgrep.json")
   fi
 
   if command -v cargo-audit >/dev/null 2>&1; then
-    cargo audit --json >"$OUT_DIR/audit.json" 2>/dev/null || true
-    AUDIT_VULNS=$(python3 -c 'import json; d=json.load(open("'"$OUT_DIR"'/audit.json")); print(len(d.get("vulnerabilities",{}).get("list",[])))' 2>/dev/null || echo "null")
+    cargo audit --json >"$OUT_DIR/audit.json"
+    AUDIT_VULNS=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d.get("vulnerabilities",{}).get("list",[])))' "$OUT_DIR/audit.json")
   fi
 
   if command -v ripwire >/dev/null 2>&1; then
-    rw=$(ripwire . --quality-delta --scope="src/**,crates/**" --legend=compact 2>/dev/null || true)
+    rw=$(ripwire . --quality-delta --scope="src/**,crates/**" --legend=compact)
     RIPWIRE_GATING=$(python3 -c 'import re,sys; m=re.search(r"gating=\"(\d+)\"", sys.argv[1]); print(m.group(1) if m else "null")' "$rw")
   fi
 fi
@@ -209,12 +209,17 @@ if ! cargo bench --bench alloc --locked >"$OUT_DIR/alloc.log" 2>&1; then
   exit 1
 fi
 
-# 6. Deterministic Callgrind (iai) when valgrind + iai-callgrind-runner are present
+# 6. Deterministic Callgrind (iai) — required in ci/lab unless SPTUNE_ALLOW_PARTIAL=1
 if command -v valgrind >/dev/null 2>&1 && command -v iai-callgrind-runner >/dev/null 2>&1; then
   if ! cargo bench --bench iai --locked >"$OUT_DIR/iai.log" 2>&1; then
     cat "$OUT_DIR/iai.log" >&2
     exit 3
   fi
+elif [ "${SPTUNE_ALLOW_PARTIAL:-0}" = "1" ]; then
+  echo "WARN: valgrind or iai-callgrind-runner missing; skipping iai (SPTUNE_ALLOW_PARTIAL=1)" >&2
+else
+  echo "ERROR: valgrind and iai-callgrind-runner are required (set SPTUNE_ALLOW_PARTIAL=1 to bypass)" >&2
+  exit 1
 fi
 
 # 7. Criterion wall-clock microbenchmarks (render, cache, tick, config, latency, network, audio)
