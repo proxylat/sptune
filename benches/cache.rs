@@ -3,6 +3,7 @@ use rspotify::model::PlaylistItem;
 use sptune::library_cache::{CachedList, LibraryCache};
 use sptune::playlist_cache::{playlist_item_uri, CachedPlaylist, PlaylistCache};
 use std::hint::black_box;
+use std::time::Duration;
 
 /// Point $HOME at a throwaway dir: both caches resolve paths via
 /// dirs::home_dir(), and write ops spawn save-threads. Never touch real config.
@@ -210,15 +211,27 @@ fn bench_playlist_item_uri(c: &mut Criterion) {
   });
 }
 
-criterion_group!(
-  benches,
-  bench_library_put,
-  bench_library_get_typed,
-  bench_library_append,
-  bench_playlist_update,
-  bench_playlist_lookup,
-  bench_playlist_is_polluted,
-  bench_playlist_remove_item,
-  bench_playlist_item_uri,
-);
+fn criterion_config() -> Criterion {
+  let c = Criterion::default();
+  if std::env::var("SPTUNE_BENCH_QUICK").is_ok() {
+    c.measurement_time(Duration::from_secs(1))
+      .warm_up_time(Duration::from_millis(200))
+  } else {
+    c
+  }
+}
+
+criterion_group! {
+  name = benches;
+  config = criterion_config();
+  targets =
+    bench_library_put,
+    bench_library_get_typed,
+    bench_library_append,
+    bench_playlist_update,
+    bench_playlist_lookup,
+    bench_playlist_is_polluted,
+    bench_playlist_remove_item,
+    bench_playlist_item_uri
+}
 criterion_main!(benches);

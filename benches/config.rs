@@ -3,6 +3,7 @@ use sptune::user_config::{
   theme_presets, BehaviorConfigString, KeyBindingsString, UserConfig, UserTheme,
 };
 use std::hint::black_box;
+use std::time::Duration;
 
 fn keybindings_fixture() -> KeyBindingsString {
   serde_json::from_value(serde_json::json!({
@@ -67,11 +68,23 @@ fn bench_theme_presets(c: &mut Criterion) {
   c.bench_function("theme_presets", |b| b.iter(|| black_box(theme_presets())));
 }
 
-criterion_group!(
-  benches,
-  bench_load_keybindings,
-  bench_load_theme,
-  bench_load_behaviorconfig,
-  bench_theme_presets,
-);
+fn criterion_config() -> Criterion {
+  let c = Criterion::default();
+  if std::env::var("SPTUNE_BENCH_QUICK").is_ok() {
+    c.measurement_time(Duration::from_secs(1))
+      .warm_up_time(Duration::from_millis(200))
+  } else {
+    c
+  }
+}
+
+criterion_group! {
+  name = benches;
+  config = criterion_config();
+  targets =
+    bench_load_keybindings,
+    bench_load_theme,
+    bench_load_behaviorconfig,
+    bench_theme_presets
+}
 criterion_main!(benches);

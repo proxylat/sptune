@@ -4,6 +4,7 @@ use rspotify::model::FullTrack;
 use sptune::app::{ActiveBlock, App, RouteId, TrackTableContext};
 use sptune::tui::{draw_main_layout, layout::display_track_progress};
 use std::hint::black_box;
+use std::time::Duration;
 
 /// One realistic track: same JSON shape the API returns (and the cache
 /// benches use), deserialized into the type the song table renders.
@@ -91,5 +92,19 @@ fn bench_render(c: &mut Criterion) {
   });
 }
 
-criterion_group!(benches, bench_render);
+fn criterion_config() -> Criterion {
+  let c = Criterion::default();
+  if std::env::var("SPTUNE_BENCH_QUICK").is_ok() {
+    c.measurement_time(Duration::from_secs(1))
+      .warm_up_time(Duration::from_millis(200))
+  } else {
+    c
+  }
+}
+
+criterion_group! {
+  name = benches;
+  config = criterion_config();
+  targets = bench_render
+}
 criterion_main!(benches);
