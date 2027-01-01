@@ -376,15 +376,21 @@ of the app. Beware that this comes at a CPU cost!",
   }
 
   if matches.get_flag("encrypt-secrets") || matches.get_flag("decrypt-secrets") {
-    let encrypt = matches.get_flag("encrypt-secrets");
-    let updated = ClientConfig::new().migrate_secrets(encrypt)?;
-    if encrypt {
-      println!("Encrypted {updated} credential file(s) with OS keyring + XChaCha20-Poly1305.");
-    } else {
-      println!(
-        "Decrypted {updated} credential file(s) to plaintext (0600 on Unix). Keyring entry kept for backups."
-      );
-    }
+    let enable_vault = matches.get_flag("encrypt-secrets");
+    let count = ClientConfig::new().set_vault_mode(enable_vault)?;
+    let msg = match (enable_vault, count) {
+      (true, 0) => "Vault already enabled for local credential files.",
+      (true, 1) => "Encrypted 1 credential file with OS keyring + XChaCha20-Poly1305.",
+      (true, _) => "Encrypted 2 credential files with OS keyring + XChaCha20-Poly1305.",
+      (false, 0) => "Local credential files are already plaintext.",
+      (false, 1) => {
+        "Decrypted 1 credential file to plaintext (0600 on Unix). Keyring entry kept for backups."
+      }
+      (false, _) => {
+        "Decrypted 2 credential files to plaintext (0600 on Unix). Keyring entry kept for backups."
+      }
+    };
+    println!("{msg}");
     return Ok(());
   }
 

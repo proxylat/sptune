@@ -185,6 +185,8 @@ pub fn sweep_processes(root: u32, do_suspend: bool, do_trim: bool) -> usize {
     crate::platform::linux::trim_process(pid, cmd);
     #[cfg(windows)]
     crate::platform::windows::trim_process(pid, cmd);
+    #[cfg(not(any(target_os = "linux", windows)))]
+    let _ = (pid, cmd);
   }
 
   touched

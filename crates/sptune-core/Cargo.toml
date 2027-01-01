@@ -27,7 +27,6 @@ chrono.workspace = true
 futures.workspace = true
 tokio-tungstenite.workspace = true
 image.workspace = true
-rustfft.workspace = true
 arboard.workspace = true
 unicode-width.workspace = true
 keyring-core = "1"
@@ -43,6 +42,9 @@ libpulse-simple-binding.workspace = true
 tokio = { version = "1.54.1", features = ["io-util"] }
 zbus.workspace = true
 dbus-secret-service-keyring-store = { version = "1", default-features = false, features = ["crypto-rust"] }
+
+[target.'cfg(any(target_os = "linux", windows))'.dependencies]
+rustfft.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 apple-native-keyring-store = { version = "1", features = ["keychain"] }

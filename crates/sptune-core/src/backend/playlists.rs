@@ -1781,6 +1781,7 @@ mod tests {
   }
 
   #[test]
+  #[cfg_attr(miri, ignore = "3x 100-track JSON writes exceed Miri timeout")]
   fn overlapping_pages_converge_without_dupes() {
     let app = Arc::new(Mutex::new(App::default()));
     let mut network = test_network(&app);

@@ -996,6 +996,7 @@ mod tests {
   }
 
   #[test]
+  #[cfg_attr(miri, ignore = "640x640 pure-Rust JPEG codec exceeds Miri timeout")]
   fn encode_cached_cover_roundtrips_jpeg() {
     let img = DynamicImage::new_rgb8(640, 640);
     let encoded = encode_cached_cover(&img).expect("jpeg encode");

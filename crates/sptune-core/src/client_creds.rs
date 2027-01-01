@@ -133,14 +133,14 @@ impl ClientConfig {
     Ok(())
   }
 
-  pub fn migrate_secrets(&self, encrypt: bool) -> Result<usize> {
+  pub fn set_vault_mode(&self, enable_vault: bool) -> Result<usize> {
     let paths = self.get_or_build_paths()?;
     crate::vault::migrate_secret_files(
       &[
         (&paths.config_file_path, FILE_NAME),
         (&paths.token_cache_path, TOKEN_CACHE_FILE),
       ],
-      encrypt,
+      enable_vault,
     )
   }
 
