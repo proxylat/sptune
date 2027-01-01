@@ -16,6 +16,8 @@ static CHILD_PID: AtomicU32 = AtomicU32::new(0);
 // Remembered successful launch for the first-render WS watch (see
 // mark_started/take_runtime); avoids threading the data dir through start_ui.
 static RUNTIME: std::sync::Mutex<Option<(PathBuf, String)>> = std::sync::Mutex::new(None);
+// Error reported by a background soloist exit/startup failure, drained by the UI loop.
+static LAST_ERROR: std::sync::Mutex<Option<String>> = std::sync::Mutex::new(None);
 
 /// Directory holding this launch's soloist session + runtime files (ws.addr/ws.port).
 pub fn data_dir_under(app_dir: &Path) -> PathBuf {
@@ -30,6 +32,62 @@ pub fn mark_started(data_dir: PathBuf, device_name: String) {
 /// Take the remembered launch exactly once; None if soloist was not started.
 pub fn take_runtime() -> Option<(PathBuf, String)> {
   RUNTIME.lock().unwrap().take()
+}
+
+/// Record a soloist failure for the UI error panel.
+pub fn record_error(msg: String) {
+  *LAST_ERROR.lock().unwrap() = Some(msg);
+}
+
+/// Drain the most recent soloist failure, if any.
+pub fn take_last_error() -> Option<String> {
+  LAST_ERROR.lock().unwrap().take()
+}
+
+/// Read the last `max_lines` non-empty lines from `<data_dir>/soloist.log`.
+pub fn read_log_tail(data_dir: &Path, max_lines: usize) -> Option<String> {
+  let content = std::fs::read_to_string(data_dir.join("soloist.log")).ok()?;
+  let lines: Vec<&str> = content.lines().filter(|l| !l.trim().is_empty()).collect();
+  if lines.is_empty() {
+    return None;
+  }
+  let start = lines.len().saturating_sub(max_lines);
+  Some(lines[start..].join("\n"))
+}
+
+/// Return missing shared library names reported by `ldd <bin>` on Linux.
+#[cfg(target_os = "linux")]
+pub fn missing_shared_libs(bin: &Path) -> Vec<String> {
+  let Ok(out) = Command::new("ldd").arg(bin).output() else {
+    return Vec::new();
+  };
+  let text = String::from_utf8_lossy(&out.stdout);
+  parse_missing_libs(&text)
+}
+
+#[cfg(any(target_os = "linux", test))]
+fn parse_missing_libs(ldd_output: &str) -> Vec<String> {
+  ldd_output
+    .lines()
+    .filter(|line| line.contains("=> not found"))
+    .filter_map(|line| line.split("=>").next().map(|s| s.trim().to_string()))
+    .filter(|name| !name.is_empty())
+    .collect()
+}
+
+/// Format an install hint when shared libraries (such as `libatomic.so.1`) are missing.
+pub fn format_missing_libs_hint(libs: &[String]) -> Option<String> {
+  if libs.is_empty() {
+    return None;
+  }
+  let joined = libs.join(", ");
+  let mut hint = format!("Missing shared libraries: {joined}");
+  if libs.iter().any(|l| l.starts_with("libatomic.so")) {
+    hint.push_str(
+      "\nInstall libatomic:\n  Debian/Ubuntu: sudo apt install libatomic1\n  Arch Linux:    sudo pacman -S gcc-libs\n  Fedora/RHEL:   sudo dnf install libatomic",
+    );
+  }
+  Some(hint)
 }
 
 /// Liveness probe for our own child pid (never matched by name): prompt and
@@ -147,19 +205,38 @@ pub fn launch(cfg: &SoloistConfig, api_key: &str, data_dir: &Path) -> anyhow::Re
   }
   let mut child = cmd.spawn()?;
   CHILD_PID.store(child.id(), Ordering::SeqCst);
+  let wait_dir = data_dir.to_path_buf();
+  let wait_bin = resolve_binary(cfg);
   // Reap on natural exit so no zombie is left; kill_spawned still owns shutdown.
-  // Also surface an immediate exit (e.g. expired 90-day build, exit code 10)
-  // without blocking TUI startup for 1 second.
+  // Surface non-zero exits (e.g. missing libatomic.so.1 or expired 90-day build)
+  // with the soloist.log tail so the UI error panel shows what happened.
   std::thread::spawn(move || {
     if let Ok(status) = child.wait() {
-      if status.code() == Some(10) {
-        let msg = format!(
+      if status.success() {
+        return;
+      }
+      let mut msg = if status.code() == Some(10) {
+        format!(
           "soloist exited ({}) — the build may have expired (90-day lifetime), download a newer one from {}",
           status, DOWNLOADS_URL
-        );
-        crate::log_file::warn(&msg);
-        eprintln!("{msg}");
+        )
+      } else {
+        format!("soloist exited ({status})")
+      };
+      #[cfg(target_os = "linux")]
+      if let Some(bin_path) = wait_bin.as_deref() {
+        if let Some(hint) = format_missing_libs_hint(&missing_shared_libs(bin_path)) {
+          msg.push_str(&format!("\n{hint}"));
+        }
       }
+      #[cfg(not(target_os = "linux"))]
+      let _ = wait_bin;
+      if let Some(log_tail) = read_log_tail(&wait_dir, 40) {
+        msg.push_str(&format!("\n\nsoloist.log:\n{log_tail}"));
+      }
+      crate::log_file::warn(&msg);
+      eprintln!("{msg}");
+      record_error(msg);
     }
   });
   Ok(())
@@ -178,4 +255,40 @@ pub fn kill_spawned() {
   crate::platform::windows::kill_process(pid);
   #[cfg(not(any(target_os = "linux", windows)))]
   let _ = pid;
+}
+
+#[cfg(test)]
+mod tests {
+  use super::{format_missing_libs_hint, parse_missing_libs, read_log_tail};
+
+  #[test]
+  fn parses_missing_shared_libs_from_ldd() {
+    let sample = "\
+\tlinux-vdso.so.1 (0x00007ffd)\n\
+\tlibatomic.so.1 => not found\n\
+\tlibc.so.6 => /usr/lib/libc.so.6 (0x00007f00)\n";
+    let missing = parse_missing_libs(sample);
+    assert_eq!(missing, vec!["libatomic.so.1".to_string()]);
+    let hint = format_missing_libs_hint(&missing).expect("hint expected");
+    assert!(hint.contains("libatomic1"));
+    assert!(hint.contains("gcc-libs"));
+  }
+
+  #[test]
+  fn read_log_tail_limits_lines() {
+    let dir = std::env::current_dir()
+      .unwrap()
+      .join("target")
+      .join(format!("test_soloist_log_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let content = (1..=15)
+      .map(|i| format!("line {i}"))
+      .collect::<Vec<_>>()
+      .join("\n");
+    std::fs::write(dir.join("soloist.log"), content).unwrap();
+    let tail = read_log_tail(&dir, 5).expect("tail expected");
+    let _ = std::fs::remove_dir_all(&dir);
+    assert_eq!(tail, "line 11\nline 12\nline 13\nline 14\nline 15");
+  }
 }

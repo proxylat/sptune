@@ -460,7 +460,15 @@ fn handle_wheel(up: bool, mouse: MouseEvent, app: &mut App) {
       app.lyrics_scroll_offset = app.lyrics_scroll_offset.saturating_add(delta);
       return;
     }
-    ActiveBlock::Error | ActiveBlock::SelectDevice => return,
+    ActiveBlock::Error => {
+      if up {
+        app.error_scroll_offset = app.error_scroll_offset.saturating_sub(2);
+      } else {
+        app.error_scroll_offset = app.error_scroll_offset.saturating_add(2);
+      }
+      return;
+    }
+    ActiveBlock::SelectDevice => return,
     _ => {}
   }
 

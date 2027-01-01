@@ -60,6 +60,7 @@ pub struct App {
   pub album_table_context: AlbumTableContext,
   pub saved_album_tracks_index: usize,
   pub api_errors: Vec<ApiError>,
+  pub error_scroll_offset: u16,
   pub current_playback_context: Option<CurrentPlaybackContext>,
   /// True while the soloist WS loop is feeding playback state; suppresses the Web API poll.
   pub soloist_live: bool,
@@ -264,6 +265,7 @@ impl Default for App {
       navigation_stack: vec![DEFAULT_ROUTE],
       large_search_limit: 50,
       api_errors: Vec::new(),
+      error_scroll_offset: 0,
       current_playback_context: None,
       soloist_live: false,
       devices: None,
@@ -607,6 +609,7 @@ impl App {
     crate::log_file::error(&msg);
     self.push_api_error(msg);
     if self.get_current_route().id != RouteId::Error {
+      self.error_scroll_offset = 0;
       self.push_navigation_stack(RouteId::Error, ActiveBlock::Error);
     }
   }

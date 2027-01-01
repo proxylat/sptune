@@ -585,7 +585,14 @@ of the app. Beware that this comes at a CPU cost!",
             soloist_data_dir,
             soloist_cfg.device_name.clone(),
           ),
-          Err(e) => eprintln!("soloist: {}", e),
+          Err(e) => {
+            let mut msg = format!("soloist: {e}");
+            if let Some(tail) = crate::platform::soloist::read_log_tail(&soloist_data_dir, 40) {
+              msg.push_str(&format!("\n\nsoloist.log:\n{tail}"));
+            }
+            eprintln!("{msg}");
+            crate::platform::soloist::record_error(msg);
+          }
         }
       }
       None => eprintln!(
@@ -904,6 +911,10 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
     }
     if quit {
       break;
+    }
+    if let Some(err) = crate::platform::soloist::take_last_error() {
+      app.handle_error(anyhow!("{}", err));
+      needs_redraw = true;
     }
     if !needs_redraw || !terminal_focused {
       drop(app);

@@ -107,13 +107,24 @@ async fn auto_install() -> Result<Option<PathBuf>> {
     use std::os::unix::fs::PermissionsExt;
     std::fs::set_permissions(&bin, std::fs::Permissions::from_mode(0o755))?;
   }
-  let ok = std::process::Command::new(&bin)
-    .arg("--version")
-    .output()
-    .is_ok_and(|o| o.status.success());
+  let check = std::process::Command::new(&bin).arg("--version").output();
+  let ok = check.as_ref().is_ok_and(|o| o.status.success());
   if ok {
     Ok(Some(bin))
   } else {
+    let missing = crate::platform::soloist::missing_shared_libs(&bin);
+    if let Some(hint) = crate::platform::soloist::format_missing_libs_hint(&missing) {
+      println!("Install verification failed.\n{hint}");
+      return Ok(None);
+    }
+    if let Ok(out) = check {
+      let stderr = String::from_utf8_lossy(&out.stderr);
+      let trimmed = stderr.trim();
+      if !trimmed.is_empty() {
+        println!("Install verification (`soloist --version`) failed: {trimmed}");
+        return Ok(None);
+      }
+    }
     println!("Install verification (`soloist --version`) failed — try the manual download.");
     Ok(None)
   }
