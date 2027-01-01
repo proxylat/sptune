@@ -111,8 +111,21 @@ pub fn decrypt_with_key(key: &[u8; KEY_LEN], aad: &[u8], data: &str) -> Result<V
     .map_err(|_| anyhow!("vault decryption failed (wrong key or tampered file)"))
 }
 
-fn keyring_entry() -> Result<keyring::Entry> {
-  keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER)
+fn keyring_entry() -> Result<keyring_core::Entry> {
+  if keyring_core::get_default_store().is_none() {
+    #[cfg(target_os = "linux")]
+    let store = dbus_secret_service_keyring_store::Store::new()
+      .context("failed to connect to Linux Secret Service")?;
+    #[cfg(windows)]
+    let store = windows_native_keyring_store::Store::new()
+      .context("failed to open Windows Credential Manager")?;
+    #[cfg(target_os = "macos")]
+    let store = apple_native_keyring_store::keychain::Store::new()
+      .context("failed to open macOS Keychain")?;
+    #[cfg(any(target_os = "linux", windows, target_os = "macos"))]
+    keyring_core::set_default_store(store);
+  }
+  keyring_core::Entry::new(KEYRING_SERVICE, KEYRING_USER)
     .context("failed to initialize OS keyring entry")
 }
 
@@ -145,7 +158,7 @@ fn get_or_create_key(create: bool) -> Result<Zeroizing<[u8; KEY_LEN]>> {
       *guard = Some(Zeroizing::new(*key));
       Ok(key)
     }
-    Err(keyring::Error::NoEntry) if create => {
+    Err(keyring_core::Error::NoEntry) if create => {
       use chacha20poly1305::aead::rand_core::RngCore;
       let mut key = Zeroizing::new([0u8; KEY_LEN]);
       OsRng.fill_bytes(&mut *key);
