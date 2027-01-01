@@ -143,8 +143,7 @@
     <div class="table-scroll">
       <table>
         <tr><th>Capability</th><th>Implementation</th></tr>
-        <tr><td>Authentication &amp; transport</td><td>OAuth 2.0 Authorization Code with PKCE via local callback server (<code>http://127.0.0.1:8888/callback</code>), owned token refresh with <code>refresh_token</code> carry-over, hybrid post-quantum TLS (<code>X25519MLKEM768</code> via <code>rustls</code> + <code>aws-lc-rs</code>, 256-bit AEAD priority), and opt-in at-rest encryption (<code>XChaCha20-Poly1305</code> + OS keyring)</td></tr>
-        <tr><td>Playlist playback accuracy</td><td>Context playback uses <code>Offset::Uri</code> (<code>IoEvent::StartPlaybackAt</code>) instead of numeric indices, so the selected song plays even with client-side sorting or unavailable tracks</td></tr>
+        <tr><td>Authentication &amp; transport</td><td>OAuth 2.0 Authorization Code with PKCE via local callback server (<code>http://127.0.0.1:8888/callback</code>), owned token refresh with <code>refresh_token</code> carry-over, hybrid post-quantum TLS (<code>X25519MLKEM768</code> via <code>rustls</code> + <code>aws-lc-rs</code>, 256-bit AEAD suites only), and opt-in at-rest encryption (<code>XChaCha20-Poly1305</code> + OS keyring; migrate anytime with <code>--encrypt-secrets</code> / <code>--decrypt-secrets</code>)</td></tr>
         <tr><td>Caching &amp; reconciliation</td><td><code>LibraryCache</code> (playlists, user profile, liked songs, albums, shows) and shared <code>PlaylistCache</code> (<code>playlists_v3/</code>, 30-playlist LRU, configurable TTL defaulting to 24h via <code>behavior.cache_ttl_hours</code>). A piggybacked 15s <code>GET /v1/me/playlists?limit=50</code> sync doubles as a 50-playlist batch <code>snapshot_id</code> probe to live-reconcile external edits (tail appends and full replacements); bypassable with <code>--no-cache</code></td></tr>
         <tr><td>Mouse &amp; keyboard parity</td><td>Single-click rows, headers (sort by Title/Artist/Album/Date Added/Length), draggable playbar scrubber, draggable scrollbars, draggable sidebar/library dividers, plus full vim-style remappable keys</td></tr>
         <tr><td>"For You" hub</td><td>Curated Made For You hub supporting user-added custom playlists via the Ctrl+V paste box</td></tr>
@@ -187,7 +186,7 @@
         <tr><th>Feature</th><th>Platform</th><th>Underlying Mechanism</th></tr>
         <tr><td><strong>OS Media Event Watcher</strong></td><td>Linux &amp; Windows</td><td>Linux: D-Bus <code>org.mpris.MediaPlayer2.spotify</code> via <code>zbus</code> (tokio runtime, zero background threads).<br />Windows: Global System Media Transport Controls via <code>win-gsmtc</code>. Wakes playbar on external track changes without spending API tokens.</td></tr>
         <tr><td><strong>Headless Soloist Playback</strong></td><td>Linux (x86_64 / ARM64 / Raspberry Pi)</td><td>Spawns <code>soloist</code> with an isolated data directory (<code>~/.config/sptune/soloist</code>) and connects to its local WebSocket (<code>ws.port</code>) via <code>tokio-tungstenite</code> for real-time state push.</td></tr>
-        <tr><td><strong>Desktop Memory Limit</strong></td><td>Linux (cgroup v2)</td><td>Applies <code>memory.high</code> / <code>memory.max</code> limits (default <code>150 MB</code> when enabled) across Spotify's process tree via <code>/sys/fs/cgroup</code>.</td></tr>
+        <tr><td><strong>Desktop Memory Limit</strong></td><td>Linux (cgroup v2)</td><td>Applies <code>memory.high</code> / <code>memory.max</code> limits (disabled by default: <code>0</code>; toggling on in Settings sets <code>150 MB</code>) across Spotify's process tree via <code>/sys/fs/cgroup</code>.</td></tr>
         <tr><td><strong>Child Process Suspend &amp; Trim</strong></td><td>Linux &amp; Windows</td><td>Sweeps Spotify helper processes every 4s: terminates <code>--type=renderer</code> helpers first, suspends remaining non-network children (excluding <code>NetworkService</code>), and trims working-set memory while audio keeps playing.</td></tr>
       </table>
     </div>
@@ -533,6 +532,8 @@
         <tr><td><code>-t, --tick-rate &lt;MS&gt;</code></td><td>Set UI tick rate in milliseconds (must be <code>&lt; 1000</code>; default <code>250</code>)</td></tr>
         <tr><td><code>-c, --config &lt;PATH&gt;</code></td><td>Use a custom configuration file path instead of <code>~/.config/sptune/config.yml</code></td></tr>
         <tr><td><code>--setup-soloist</code></td><td>Run the interactive Soloist headless-playback setup wizard, then continue startup</td></tr>
+        <tr><td><code>--encrypt-secrets</code></td><td>Encrypt <code>client.yml</code> and <code>.spotify_token_cache.json</code> with OS keyring + <code>XChaCha20-Poly1305</code>, then exit</td></tr>
+        <tr><td><code>--decrypt-secrets</code></td><td>Decrypt <code>client.yml</code> and <code>.spotify_token_cache.json</code> back to <code>0600</code> plaintext storage, then exit</td></tr>
         <tr><td><code>--no-cache</code></td><td>Run the session without reading or writing on-disk library and playlist caches</td></tr>
         <tr><td><code>--mock</code></td><td>Launch offline showcase mode with placeholder playlists, tracks, and covers (skips auth, Soloist, and network)</td></tr>
         <tr><td><code>--window</code></td><td>Launch in a dedicated terminal window for independent minimize-to-tray</td></tr>
@@ -624,7 +625,7 @@
       <table>
         <tr><th>File</th><th>Purpose</th></tr>
         <tr><td><code>config.yml</code></td><td>User-editable configuration: <code>behavior:</code>, <code>keybindings:</code>, <code>theme:</code>, <code>terminal:</code>, <code>platform:</code>, <code>spotify:</code>, and <code>soloist:</code></td></tr>
-        <tr><td><code>client.yml</code></td><td>Spotify PKCE <code>client_id</code>, callback <code>port</code> (default <code>8888</code>), and optional <code>soloist_api_key</code> (optionally encrypted at rest with <code>XChaCha20-Poly1305</code> + OS keyring)</td></tr>
+        <tr><td><code>client.yml</code></td><td>Spotify PKCE <code>client_id</code>, callback <code>port</code> (default <code>8888</code>), and optional <code>soloist_api_key</code> (optionally encrypted at rest with <code>XChaCha20-Poly1305</code> + OS keyring; toggle with <code>--encrypt-secrets</code> / <code>--decrypt-secrets</code>)</td></tr>
         <tr><td><code>.spotify_token_cache.json</code></td><td>Cached OAuth 2.0 PKCE access &amp; refresh token (auto-refreshed with <code>refresh_token</code> carry-over; encrypted alongside <code>client.yml</code> when vault mode is enabled)</td></tr>
         <tr><td><code>state.json</code></td><td>Single-save session snapshot written on clean exit (gear-menu toggles, sidebar dimensions, last page/sort/track, custom "For You" playlists)</td></tr>
         <tr><td><code>library_cache.json</code> / <code>playlists_v3/</code></td><td>Metadata caches for library lists, user profile, and up to 30 LRU playlists (default 24h TTL; configurable via <code>behavior.cache_ttl_hours</code>)</td></tr>
@@ -752,7 +753,7 @@
   <span class="key">use_chromium_flags:</span> true
   <span class="key">suspend_children:</span> true
   <span class="key">trim_working_set:</span> true
-  <span class="key">memory_limit_mb:</span> 150</pre>
+  <span class="key">memory_limit_mb:</span> 0</pre>
       </div>
     </div>
 
@@ -868,7 +869,7 @@
         <tr><td><strong>Use Chromium flags</strong></td><td>Launches Spotify with the lean flag preset (or your <code>~/.config/sptune/chromium_flags.yml</code> override)</td></tr>
         <tr><td><strong>Suspend children</strong></td><td>Kills <code>--type=renderer</code> helpers first, then suspends remaining non-network helper processes on the 4-second sweeper while keeping audio playing</td></tr>
         <tr><td><strong>Trim working set</strong></td><td>Periodically reclaims idle resident memory pages from Spotify's process tree</td></tr>
-        <tr><td><strong>Memory limit (MB)</strong></td><td>Sets the Linux cgroup v2 memory cap across Spotify PIDs (default <code>150 MB</code>; <code>0</code> disables)</td></tr>
+        <tr><td><strong>Memory limit (MB)</strong></td><td>Sets the Linux cgroup v2 memory cap across Spotify PIDs (default <code>0</code>, disabled; toggling on sets <code>150 MB</code>)</td></tr>
         <tr><td><strong>Playbar <code>Processes</code> pill</strong></td><td>Click the <code>Processes</code> indicator in the playbar to suspend or resume Spotify helper processes for the current session without changing your saved <code>suspend_children</code> setting</td></tr>
       </table>
     </div>
@@ -897,7 +898,7 @@
         <tr><th>Mechanism</th><th>Platform</th><th>Behavior</th></tr>
         <tr><td><strong>Child Process Suspension (<code>suspend_children</code>)</strong></td><td>Linux &amp; Windows</td><td>Kills <code>--type=renderer</code> helpers first, then suspends non-essential Chromium child processes (<code>SIGSTOP</code> / <code>NtSuspendProcess</code>) while always excluding <code>network.mojom.NetworkService</code>. Tracks suspended PIDs in an in-memory registry so each helper is suspended once and resumed cleanly when toggled. The playbar <code>Suspend/Resume Processes</code> pill is hidden by default; enable it from the Settings (<kbd>?</kbd>) menu.</td></tr>
         <tr><td><strong>Working-Set Trim (<code>trim_working_set</code>)</strong></td><td>Linux &amp; Windows</td><td>Reclaims idle resident memory pages from Spotify's process tree (<code>EmptyWorkingSet</code> on Windows, <code>process_madvise</code> / page reclaim on Linux).</td></tr>
-        <tr><td><strong>cgroup v2 Memory Limit (<code>memory_limit_mb</code>)</strong></td><td>Linux</td><td>Places all Spotify PIDs into a dedicated user cgroup with <code>memory_limit_mb</code> (default <code>150 MB</code>), preventing Electron cache growth.</td></tr>
+        <tr><td><strong>cgroup v2 Memory Limit (<code>memory_limit_mb</code>)</strong></td><td>Linux</td><td>Places all Spotify PIDs into a dedicated user cgroup with <code>memory_limit_mb</code> (disabled by default: <code>0</code>), preventing Electron cache growth.</td></tr>
       </table>
     </div>
 

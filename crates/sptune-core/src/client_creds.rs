@@ -6,7 +6,7 @@ use std::{
   path::{Path, PathBuf},
 };
 
-#[cfg(unix)]
+#[cfg(all(unix, not(miri)))]
 use std::os::unix::fs::PermissionsExt;
 
 const DEFAULT_PORT: u16 = 8888;
@@ -63,12 +63,12 @@ impl ClientConfig {
 
         if !app_config_dir.exists() {
           fs::create_dir(&app_config_dir)?;
-          #[cfg(unix)]
+          #[cfg(all(unix, not(miri)))]
           {
             let _ = fs::set_permissions(&app_config_dir, fs::Permissions::from_mode(0o700));
           }
         }
-        #[cfg(unix)]
+        #[cfg(all(unix, not(miri)))]
         {
           if app_config_dir.exists() {
             let _ = fs::set_permissions(&app_config_dir, fs::Permissions::from_mode(0o700));
@@ -131,6 +131,17 @@ impl ClientConfig {
       self.encrypt_secrets,
     )?;
     Ok(())
+  }
+
+  pub fn migrate_secrets(&self, encrypt: bool) -> Result<usize> {
+    let paths = self.get_or_build_paths()?;
+    crate::vault::migrate_secret_files(
+      &[
+        (&paths.config_file_path, FILE_NAME),
+        (&paths.token_cache_path, TOKEN_CACHE_FILE),
+      ],
+      encrypt,
+    )
   }
 
   pub fn load_config(&mut self) -> Result<()> {

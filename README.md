@@ -37,7 +37,7 @@ Powered by Spotify (music data from the Spotify Web API; Spotify is a trademark 
 
 ## Why sptune
 
-- **Official Spotify Web API only.** Uses OAuth 2.0 PKCE with no client secret, no `librespot`, and no unofficial APIs. HTTPS uses `rustls` + `aws-lc-rs` with hybrid post-quantum key exchange (`X25519MLKEM768`) and 256-bit AEAD suite priority; first-run setup supports opt-in at-rest encryption (`XChaCha20-Poly1305` with a 256-bit key in your OS keyring).
+- **Official Spotify Web API only.** Uses OAuth 2.0 PKCE with no client secret, no `librespot`, and no unofficial APIs. HTTPS uses `rustls` + `aws-lc-rs` with hybrid post-quantum key exchange (`X25519MLKEM768`) and 256-bit AEAD suites only; first-run setup supports opt-in at-rest encryption (`XChaCha20-Poly1305` with a 256-bit key in your OS keyring), and existing installs can switch with `--encrypt-secrets` or `--decrypt-secrets`.
 - **Low CPU when idle.** Stops redrawing while paused and idle, updates the playbar once per second while playing, and pauses background ticks and visualizer capture when the terminal loses focus. Viewport rendering draws a 2,000-track playlist in ~0.78 ms.
 - **Light API usage.** Local disk caches (default 24-hour TTL, configurable with `behavior.cache_ttl_hours`, 80 MB cover art cap) paint immediately on startup. While focused, one playlists request every 15 seconds checks 50 playlists at once. Playback controls go ahead of background syncs.
 - **Instant local updates.** Linux MPRIS, Windows media controls, and Soloist local WebSockets push track changes without spending Web API quota.

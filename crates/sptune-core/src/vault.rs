@@ -1,7 +1,7 @@
 use anyhow::{anyhow, Context, Result};
 use base64::{engine::general_purpose::STANDARD as B64, Engine as _};
 use chacha20poly1305::{
-  aead::{Aead, KeyInit, OsRng, Payload},
+  aead::{Aead, AeadCore, KeyInit, OsRng, Payload},
   XChaCha20Poly1305, XNonce,
 };
 use rspotify::Token;
@@ -13,7 +13,7 @@ use std::{
 };
 use zeroize::Zeroizing;
 
-#[cfg(unix)]
+#[cfg(all(unix, not(miri)))]
 use std::os::unix::fs::PermissionsExt;
 
 pub const VAULT_HEADER: &str = "SPTUNE-VAULT-V1\n";
@@ -39,7 +39,6 @@ pub fn build_tls_provider() -> rustls::crypto::CryptoProvider {
   provider.cipher_suites = vec![
     cipher_suite::TLS13_CHACHA20_POLY1305_SHA256,
     cipher_suite::TLS13_AES_256_GCM_SHA384,
-    cipher_suite::TLS13_AES_128_GCM_SHA256,
     cipher_suite::TLS_ECDHE_ECDSA_WITH_CHACHA20_POLY1305_SHA256,
     cipher_suite::TLS_ECDHE_RSA_WITH_CHACHA20_POLY1305_SHA256,
     cipher_suite::TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384,
@@ -59,16 +58,12 @@ pub fn file_is_encrypted(path: &Path) -> bool {
 }
 
 pub fn encrypt_with_key(key: &[u8; KEY_LEN], aad: &[u8], plaintext: &[u8]) -> Result<String> {
-  use chacha20poly1305::aead::rand_core::RngCore;
-
   let cipher = XChaCha20Poly1305::new(key.into());
-  let mut nonce_bytes = [0u8; NONCE_LEN];
-  OsRng.fill_bytes(&mut nonce_bytes);
-  let nonce = XNonce::from_slice(&nonce_bytes);
+  let nonce = XChaCha20Poly1305::generate_nonce(&mut OsRng);
 
   let ciphertext = cipher
     .encrypt(
-      nonce,
+      &nonce,
       Payload {
         msg: plaintext,
         aad,
@@ -77,7 +72,7 @@ pub fn encrypt_with_key(key: &[u8; KEY_LEN], aad: &[u8], plaintext: &[u8]) -> Re
     .map_err(|_| anyhow!("vault encryption failed"))?;
 
   let mut blob = Vec::with_capacity(NONCE_LEN + ciphertext.len());
-  blob.extend_from_slice(&nonce_bytes);
+  blob.extend_from_slice(&nonce);
   blob.extend_from_slice(&ciphertext);
 
   Ok(format!("{VAULT_HEADER}{}\n", B64.encode(&blob)))
@@ -159,9 +154,8 @@ fn get_or_create_key(create: bool) -> Result<Zeroizing<[u8; KEY_LEN]>> {
       Ok(key)
     }
     Err(keyring_core::Error::NoEntry) if create => {
-      use chacha20poly1305::aead::rand_core::RngCore;
-      let mut key = Zeroizing::new([0u8; KEY_LEN]);
-      OsRng.fill_bytes(&mut *key);
+      let generated: [u8; KEY_LEN] = XChaCha20Poly1305::generate_key(&mut OsRng).into();
+      let key = Zeroizing::new(generated);
       let encoded = Zeroizing::new(B64.encode(*key));
       entry
         .set_password(&encoded)
@@ -181,7 +175,7 @@ pub fn ensure_keyring_ready() -> Result<()> {
   Ok(())
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(miri)))]
 pub fn lock_secret_file(path: &Path) {
   let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
 }
@@ -198,7 +192,7 @@ pub fn lock_secret_file(path: &Path) {
   }
 }
 
-#[cfg(not(any(unix, windows)))]
+#[cfg(not(any(all(unix, not(miri)), windows)))]
 pub fn lock_secret_file(_path: &Path) {}
 
 pub fn read_secret_file(path: &Path, aad: &str) -> Result<String> {
@@ -211,14 +205,7 @@ pub fn read_secret_file(path: &Path, aad: &str) -> Result<String> {
   String::from_utf8(plaintext).context("decrypted vault file is not valid UTF-8")
 }
 
-pub fn write_secret_file(path: &Path, aad: &str, plaintext: &str, encrypt: bool) -> Result<()> {
-  let body = if encrypt {
-    let key = get_or_create_key(true)?;
-    encrypt_with_key(&key, aad.as_bytes(), plaintext.as_bytes())?
-  } else {
-    plaintext.to_string()
-  };
-
+fn write_atomic_secret(path: &Path, body: &str) -> Result<()> {
   let tmp = path.with_extension("tmp");
   {
     let mut f = fs::File::create(&tmp)?;
@@ -229,6 +216,77 @@ pub fn write_secret_file(path: &Path, aad: &str, plaintext: &str, encrypt: bool)
   fs::rename(&tmp, path)?;
   lock_secret_file(path);
   Ok(())
+}
+
+fn plan_migration(
+  raw: &str,
+  aad: &[u8],
+  key: &[u8; KEY_LEN],
+  encrypt: bool,
+) -> Result<Option<Zeroizing<String>>> {
+  if is_encrypted(raw) == encrypt {
+    return Ok(None);
+  }
+  if encrypt {
+    return Ok(Some(Zeroizing::new(encrypt_with_key(
+      key,
+      aad,
+      raw.as_bytes(),
+    )?)));
+  }
+  let plaintext = decrypt_with_key(key, aad, raw)?;
+  let text = String::from_utf8(plaintext).map_err(|e| {
+    let _ = Zeroizing::new(e.into_bytes());
+    anyhow!("decrypted vault file is not valid UTF-8")
+  })?;
+  Ok(Some(Zeroizing::new(text)))
+}
+
+/// Migrate existing secret files between plaintext and `SPTUNE-VAULT-V1`.
+/// Validates every file in memory before writing so partial corruption leaves disk untouched.
+pub fn migrate_secret_files(files: &[(&Path, &str)], encrypt: bool) -> Result<usize> {
+  let mut existing = Vec::new();
+  for &(path, aad) in files {
+    if path.exists() {
+      let raw = Zeroizing::new(fs::read_to_string(path)?);
+      existing.push((path, aad, raw));
+    }
+  }
+  if existing.is_empty() {
+    return Err(anyhow!("no local credential files found to migrate"));
+  }
+  let needs_work = existing
+    .iter()
+    .any(|(_, _, raw)| is_encrypted(raw) != encrypt);
+  if !needs_work {
+    return Ok(0);
+  }
+  let key = get_or_create_key(encrypt)?;
+  let mut planned = Vec::new();
+  for (path, aad, raw) in &existing {
+    if let Some(body) = plan_migration(raw, aad.as_bytes(), &key, encrypt)? {
+      planned.push((*path, body));
+    }
+  }
+  let count = planned.len();
+  for (path, body) in planned {
+    write_atomic_secret(path, &body)?;
+  }
+  Ok(count)
+}
+
+pub fn write_secret_file(path: &Path, aad: &str, plaintext: &str, encrypt: bool) -> Result<()> {
+  let body = if encrypt {
+    let key = get_or_create_key(true)?;
+    Zeroizing::new(encrypt_with_key(
+      &key,
+      aad.as_bytes(),
+      plaintext.as_bytes(),
+    )?)
+  } else {
+    Zeroizing::new(plaintext.to_string())
+  };
+  write_atomic_secret(path, &body)
 }
 
 pub fn read_token_file(path: &Path) -> Result<Option<Token>> {
@@ -249,63 +307,58 @@ pub fn write_token_file(path: &Path, token: &Token, encrypt: bool) -> Result<()>
 mod tests {
   use super::*;
 
-  fn test_key(seed: u8) -> [u8; KEY_LEN] {
-    let mut k = [0u8; KEY_LEN];
-    for (i, b) in k.iter_mut().enumerate() {
-      *b = seed.wrapping_add((i as u8).wrapping_mul(7));
+  fn fresh_key() -> [u8; KEY_LEN] {
+    XChaCha20Poly1305::generate_key(&mut OsRng).into()
+  }
+
+  fn other_key(k: &[u8; KEY_LEN]) -> [u8; KEY_LEN] {
+    let mut o = fresh_key();
+    if o == *k {
+      o[0] ^= 0xff;
     }
-    k
+    o
   }
 
   #[test]
-  fn xchacha20_roundtrip_and_fresh_nonce() {
-    let key = test_key(0x42);
-    let aad = b"client.yml";
-    let msg = b"client_id: abcdef123456\nsoloist_api_key: secret_token\n";
-
-    let ct1 = encrypt_with_key(&key, aad, msg).expect("encrypt 1");
-    let ct2 = encrypt_with_key(&key, aad, msg).expect("encrypt 2");
-    assert!(is_encrypted(&ct1));
-    assert_ne!(ct1, ct2, "each encryption must use a fresh 192-bit nonce");
-
-    let pt1 = decrypt_with_key(&key, aad, &ct1).expect("decrypt 1");
-    let pt2 = decrypt_with_key(&key, aad, &ct2).expect("decrypt 2");
-    assert_eq!(pt1, msg);
-    assert_eq!(pt2, msg);
-  }
-
-  #[test]
-  fn wrong_key_aad_and_tamper_rejected() {
-    let key = test_key(0x11);
-    let wrong_key = test_key(0x22);
-    let ct = encrypt_with_key(&key, b"client.yml", b"secret").expect("encrypt");
-
-    assert!(decrypt_with_key(&wrong_key, b"client.yml", &ct).is_err());
-    assert!(decrypt_with_key(&key, b".spotify_token_cache.json", &ct).is_err());
-
-    let encoded = ct.strip_prefix(VAULT_HEADER).unwrap().trim();
-    let mut raw = B64.decode(encoded).unwrap();
+  fn xchacha20_roundtrip_tamper_and_migration() {
+    let key = fresh_key();
+    let wrong = other_key(&key);
+    let (aad, msg) = (b"client.yml", "client_id: 0123456789abcdef\n");
+    let ct1 = encrypt_with_key(&key, aad, msg.as_bytes()).unwrap();
+    let ct2 = encrypt_with_key(&key, aad, msg.as_bytes()).unwrap();
+    assert!(is_encrypted(&ct1) && ct1 != ct2);
+    assert_eq!(decrypt_with_key(&key, aad, &ct1).unwrap(), msg.as_bytes());
+    assert!(decrypt_with_key(&wrong, aad, &ct1).is_err());
+    assert!(decrypt_with_key(&key, b".spotify_token_cache.json", &ct1).is_err());
+    let mut raw = B64
+      .decode(ct1.strip_prefix(VAULT_HEADER).unwrap().trim())
+      .unwrap();
     let last = raw.len() - 1;
     raw[last] ^= 0x01;
-    let tampered = format!("{VAULT_HEADER}{}\n", B64.encode(&raw));
-    assert!(decrypt_with_key(&key, b"client.yml", &tampered).is_err());
+    let bad = format!("{VAULT_HEADER}{}\n", B64.encode(&raw));
+    assert!(decrypt_with_key(&key, aad, &bad).is_err());
+    assert!(plan_migration(msg, aad, &key, false).unwrap().is_none());
+    let enc = plan_migration(msg, aad, &key, true).unwrap().unwrap();
+    assert!(is_encrypted(&enc));
+    assert!(plan_migration(&enc, aad, &key, true).unwrap().is_none());
+    assert!(plan_migration(&enc, aad, &wrong, false).is_err());
+    assert!(plan_migration(&enc, b"other", &key, false).is_err());
+    assert_eq!(
+      &*plan_migration(&enc, aad, &key, false).unwrap().unwrap(),
+      msg
+    );
   }
 
   #[test]
   fn tls_provider_prefers_pqc_and_256bit_aead() {
-    let provider = build_tls_provider();
-    let first_kx = provider
-      .kx_groups
-      .first()
-      .expect("at least one kx group")
-      .name();
-    assert_eq!(first_kx, rustls::NamedGroup::X25519MLKEM768);
-
-    let suites: Vec<_> = provider.cipher_suites.iter().map(|s| s.suite()).collect();
-    assert_eq!(
-      suites[0],
-      rustls::CipherSuite::TLS13_CHACHA20_POLY1305_SHA256
-    );
-    assert_eq!(suites[1], rustls::CipherSuite::TLS13_AES_256_GCM_SHA384);
+    let p = build_tls_provider();
+    assert_eq!(p.kx_groups[0].name(), rustls::NamedGroup::X25519MLKEM768);
+    let s: Vec<_> = p.cipher_suites.iter().map(|c| c.suite()).collect();
+    assert_eq!(s.len(), 6);
+    assert_eq!(s[0], rustls::CipherSuite::TLS13_CHACHA20_POLY1305_SHA256);
+    assert_eq!(s[1], rustls::CipherSuite::TLS13_AES_256_GCM_SHA384);
+    assert!(!s.contains(&rustls::CipherSuite::TLS13_AES_128_GCM_SHA256));
+    assert!(!s.contains(&rustls::CipherSuite::TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256));
+    assert!(!s.contains(&rustls::CipherSuite::TLS_ECDHE_RSA_WITH_AES_128_GCM_SHA256));
   }
 }

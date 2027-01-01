@@ -252,6 +252,20 @@ of the app. Beware that this comes at a CPU cost!",
         .action(clap::ArgAction::SetTrue),
     )
     .arg(
+      Arg::new("encrypt-secrets")
+        .long("encrypt-secrets")
+        .conflicts_with("decrypt-secrets")
+        .help("Encrypt client.yml and token cache with OS keyring + XChaCha20-Poly1305, then exit.")
+        .action(clap::ArgAction::SetTrue),
+    )
+    .arg(
+      Arg::new("decrypt-secrets")
+        .long("decrypt-secrets")
+        .conflicts_with("encrypt-secrets")
+        .help("Decrypt client.yml and token cache back to 0600 plaintext storage, then exit.")
+        .action(clap::ArgAction::SetTrue),
+    )
+    .arg(
       Arg::new("no-cache")
         .long("no-cache")
         .help("Run without reading or writing the on-disk caches")
@@ -358,6 +372,19 @@ of the app. Beware that this comes at a CPU cost!",
     crate::playlist_cache::PlaylistCache::new().clear();
     crate::cover_art::clear_cache();
     println!("Cache cleared.");
+    return Ok(());
+  }
+
+  if matches.get_flag("encrypt-secrets") || matches.get_flag("decrypt-secrets") {
+    let encrypt = matches.get_flag("encrypt-secrets");
+    let updated = ClientConfig::new().migrate_secrets(encrypt)?;
+    if encrypt {
+      println!("Encrypted {updated} credential file(s) with OS keyring + XChaCha20-Poly1305.");
+    } else {
+      println!(
+        "Decrypted {updated} credential file(s) to plaintext (0600 on Unix). Keyring entry kept for backups."
+      );
+    }
     return Ok(());
   }
 
