@@ -83,7 +83,7 @@ jobs:
         with:
           tool: cargo-mutants@27.1.0,nextest@0.9
       - name: Install audio headers and lld
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev lld
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev libdbus-1-dev lld
       - name: Run diff-scoped pure-logic mutation tests
         env:
           BASE_REF: ${{ github.base_ref }}
@@ -115,7 +115,7 @@ jobs:
         with:
           tool: cargo-mutants@27.1.0,nextest@0.9
       - name: Install audio headers and lld
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev lld
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev libdbus-1-dev lld
       - name: Run sharded pure-logic mutation sweep
         env:
           SHARD: ${{ matrix.shard }}

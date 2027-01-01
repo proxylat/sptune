@@ -231,7 +231,7 @@ impl LibraryCache {
     }
     let tmp = path.with_extension("json.tmp");
     if fs::write(&tmp, json).is_ok() {
-      #[cfg(unix)]
+      #[cfg(all(unix, not(miri)))]
       {
         use std::os::unix::fs::PermissionsExt;
         let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));

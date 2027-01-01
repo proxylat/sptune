@@ -69,7 +69,6 @@ pub fn send_request(_req: &IpcRequest) -> Option<IpcResponse> {
 #[cfg(unix)]
 pub fn spawn_server(app: std::sync::Arc<tokio::sync::Mutex<crate::app::App>>) {
   use rspotify::model::PlayableItem;
-  use std::os::unix::fs::PermissionsExt;
   use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
   use tokio::net::UnixListener;
 
@@ -81,7 +80,11 @@ pub fn spawn_server(app: std::sync::Arc<tokio::sync::Mutex<crate::app::App>>) {
   let Ok(listener) = UnixListener::bind(&path) else {
     return;
   };
-  let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+  #[cfg(all(unix, not(miri)))]
+  {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600));
+  }
 
   tokio::spawn(async move {
     while let Ok((stream, _)) = listener.accept().await {

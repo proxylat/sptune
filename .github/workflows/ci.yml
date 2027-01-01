@@ -126,7 +126,7 @@ jobs:
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq libpulse-dev libdbus-1-dev
       - run: cargo fmt --all -- --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
       - run: cargo test --workspace --locked
@@ -299,7 +299,7 @@ jobs:
         with:
           path: ~/.cargo/bin/iai-callgrind-runner
           key: iai-callgrind-runner-${{ steps.iai-ver.outputs.version }}-${{ runner.os }}
-      - run: sudo apt-get update -qq && sudo apt-get install -y -qq valgrind libpulse-dev
+      - run: sudo apt-get update -qq && sudo apt-get install -y -qq valgrind libpulse-dev libdbus-1-dev
       - if: steps.iai-runner-cache.outputs.cache-hit != 'true'
         env:
           IAI_VER: ${{ steps.iai-ver.outputs.version }}

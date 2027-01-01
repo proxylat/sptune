@@ -6,7 +6,9 @@
 //! and updates the in-memory configs so startup launches Soloist directly.
 
 use crate::client_creds::ClientConfig;
-use crate::platform::soloist::{binary_found, DOWNLOADS_URL};
+#[cfg(target_os = "linux")]
+use crate::platform::soloist::binary_found;
+use crate::platform::soloist::DOWNLOADS_URL;
 use crate::user_config::UserConfig;
 #[cfg(target_os = "linux")]
 use anyhow::Context;
