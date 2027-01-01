@@ -290,6 +290,6 @@ main!(
   config = LibraryBenchmarkConfig::default()
     // Keep env cleared for deterministic getenv() Ir; only pass VALGRIND_LIB.
     .pass_through_env("VALGRIND_LIB")
-    // PLAN.md CI rule: PR must not regress Ir by more than 2%.
+    // CI rule: PR must not regress Ir by more than 2%.
     .tool(Callgrind::default().soft_limits([(EventKind::Ir, 2.0)]));
   library_benchmark_groups = cache_reads, config_loads, render);

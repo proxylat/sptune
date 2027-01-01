@@ -1,6 +1,6 @@
 # seek-volume
 
-Verify 5s seek (`<`/`>`) and 5% volume steps (`-`/`+`). Requires a logged-in
+Verify 10s seek (`<`/`>`) and 10% volume steps (`-`/`+`). Requires a logged-in
 PKCE session and playing track.
 
 ## Steps
@@ -12,6 +12,6 @@ PKCE session and playing track.
 
 ## Pass Criteria
 
-- Progress moves forward on `>` and backward on `<` (~5s step).
-- Volume changes by exactly 5% per `+`/`-`.
+- Progress moves forward on `>` and backward on `<` (~10s default step, `behavior.seek_milliseconds: 10000`).
+- Volume changes by exactly 10% per `+`/`-` (default `behavior.volume_increment: 10`).
 - Refs: `crates/sptune-handlers/src/unfocused_keys.rs`.

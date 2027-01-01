@@ -75,7 +75,7 @@ pub(super) struct PlaybarDrag {
 }
 
 pub fn handle_mouse(mouse: MouseEvent, app: &mut App) {
-  if !app.user_config.terminal.enable_mouse
+  if !app.user_config.behavior.enable_mouse
     && app.get_current_route().active_block != ActiveBlock::HelpMenu
   {
     return;

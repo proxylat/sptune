@@ -20,6 +20,9 @@ dirs.workspace = true
 crossterm.workspace = true
 tokio.workspace = true
 reqwest.workspace = true
+rustls.workspace = true
+chacha20poly1305.workspace = true
+zeroize.workspace = true
 chrono.workspace = true
 futures.workspace = true
 tokio-tungstenite.workspace = true
@@ -31,9 +34,14 @@ unicode-width.workspace = true
 [target.'cfg(windows)'.dependencies]
 wasapi.workspace = true
 win-gsmtc.workspace = true
+keyring = { version = "3", default-features = false, features = ["windows-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libpulse-binding.workspace = true
 libpulse-simple-binding.workspace = true
 tokio = { version = "1.53.1", features = ["io-util"] }
 zbus.workspace = true
+keyring = { version = "3", default-features = false, features = ["sync-secret-service", "crypto-rust"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+keyring = { version = "3", default-features = false, features = ["apple-native"] }

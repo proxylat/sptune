@@ -68,12 +68,18 @@ send `Escape` before asserting on playback keys.
 - Clean up only throwaway `$VHOME` and the tmux session; remove `$VROOT` when
   finished (keep it untracked — never commit `.verify-out/`).
 
+## Private Lab & Full Gate (Linux & Windows)
+
+- Full local gate: `lab-check --full` (fmt, clippy, tests, static/security scans); perf delta gate: `lab-check --perf-only`.
+- Linux private lab: `./perf/linux/capture-lab.sh` (PMU `perf stat`, flamegraphs, `massif` + `dhat` always ON, `strace`, `bpftrace`, `net-probe.sh`, `audio-probe.sh`, `bench_perf.sh`).
+- Windows private lab: `pwsh -File perf/windows/audio-probe.ps1` and `.\perf\run-perf.ps1 -Mode lab` (plus interactive TUI/GSMTC/tray checks inside an isolated config dir).
+
 ## Feature Specs
 
 - `features/startup-first-paint.md` — empty-`HOME` first run & `--mock` paint (no creds)
 - `features/list-navigation.md` — arrows, `j`/`k`, `Enter` (`--mock` or live)
 - `features/playback-play-pause.md` — `Space`, `n`/`p` playbar state (live)
-- `features/seek-volume.md` — `<`/`>` seek 5s, `-`/`+` volume 5% (live)
+- `features/seek-volume.md` — `<`/`>` seek 10s, `-`/`+` volume 10% (live)
 - `features/refetch-and-clear-cache.md` — `♻ ` refresh icons, danger zone / `Clear cache`
 - `features/soloist.md` — Soloist setup, WS files, no-autoplay transfer, shutdown
 - `features/tray-popup.md` — tray IPC socket, `--mini-popup` toggle, cleanup

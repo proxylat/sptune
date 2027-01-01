@@ -64,7 +64,11 @@ const SCOPES: [&str; 13] = [
 ];
 
 /// get token automatically with local webserver (PKCE, no client secret)
-pub async fn get_token_auto(spotify: &mut AuthCodePkceSpotify, port: u16) -> Option<Token> {
+pub async fn get_token_auto(
+  spotify: &mut AuthCodePkceSpotify,
+  port: u16,
+  encrypt_secrets: bool,
+) -> Option<Token> {
   // A cached token without a refresh token is a poisoned leftover (older builds saved refresh re...
   let usable = |token: Token| {
     token
@@ -73,13 +77,7 @@ pub async fn get_token_auto(spotify: &mut AuthCodePkceSpotify, port: u16) -> Opt
       .is_some_and(|s| !s.is_empty())
       .then_some(token)
   };
-  if let Ok(Some(token)) = spotify.read_token_cache(false).await {
-    if let Some(token) = usable(token) {
-      return Some(token);
-    }
-  }
-
-  if let Ok(token) = Token::from_cache(spotify.get_config().cache_path.clone()) {
+  if let Ok(Some(token)) = sptune_core::vault::read_token_file(&spotify.get_config().cache_path) {
     if let Some(token) = usable(token) {
       return Some(token);
     }
@@ -103,14 +101,14 @@ pub async fn get_token_auto(spotify: &mut AuthCodePkceSpotify, port: u16) -> Opt
   match redirect_uri_web_server(port) {
     Ok(path) => {
       let full_url = format!("http://127.0.0.1:{}{}", port, path);
-      get_code_from_url(spotify, full_url).await
+      get_code_from_url(spotify, full_url, encrypt_secrets).await
     }
     Err(()) => {
       println!("Starting webserver failed. Continuing with manual authentication");
       println!("Enter the URL you were redirected to: ");
       let mut input = String::new();
       match io::stdin().read_line(&mut input) {
-        Ok(_) => get_code_from_url(spotify, input).await,
+        Ok(_) => get_code_from_url(spotify, input, encrypt_secrets).await,
         Err(_) => None,
       }
     }
@@ -136,21 +134,23 @@ fn open_url(url: &str) {
   let _ = url;
 }
 
-async fn get_code_from_url(spotify: &mut AuthCodePkceSpotify, url: String) -> Option<Token> {
+async fn get_code_from_url(
+  spotify: &mut AuthCodePkceSpotify,
+  url: String,
+  encrypt_secrets: bool,
+) -> Option<Token> {
   let code = spotify.parse_response_code(url.trim())?;
   if let Err(e) = spotify.request_token(code.as_str()).await {
     eprintln!("Failed to exchange code for token: {}", e);
     return None;
   }
-  #[cfg(unix)]
+  let token = spotify.get_token().lock().await.unwrap().clone()?;
+  if let Err(e) =
+    sptune_core::vault::write_token_file(&spotify.get_config().cache_path, &token, encrypt_secrets)
   {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(
-      &spotify.get_config().cache_path,
-      std::fs::Permissions::from_mode(0o600),
-    );
+    eprintln!("Failed to save token cache: {}", e);
   }
-  spotify.get_token().lock().await.unwrap().clone()
+  Some(token)
 }
 
 fn close_application(alt_screen: bool, enable_mouse: bool) -> Result<()> {
@@ -199,6 +199,7 @@ fn panic_hook(info: &PanicHookInfo<'_>) {
 }
 
 fn main() -> Result<()> {
+  sptune_core::vault::init_tls_provider();
   let rt = tokio::runtime::Builder::new_current_thread()
     .enable_all()
     .build()?;
@@ -412,7 +413,8 @@ of the app. Beware that this comes at a CPU cost!",
     let creds = Credentials::new_pkce(&client_config.client_id);
     let config = rspotify::Config {
       cache_path: config_paths.token_cache_path.clone(),
-      token_cached: true,
+      // Managed by `vault::write_token_file` so encrypted vaults never leak plaintext JSON.
+      token_cached: false,
       // rspotify's auto_reauth calls PKCE refetch_token, which drops refresh_token (0.16.1) and poisons the cache.
       token_refreshing: false,
       ..Default::default()
@@ -420,13 +422,14 @@ of the app. Beware that this comes at a CPU cost!",
     let mut spotify = AuthCodePkceSpotify::with_config(creds, oauth, config);
 
     let config_port = client_config.get_port();
-    let (spotify, token_expiry) = match get_token_auto(&mut spotify, config_port).await {
-      Some(token) => get_spotify(token, &client_config),
-      None => {
-        println!("\nSpotify auth failed");
-        return Ok(());
-      }
-    };
+    let (spotify, token_expiry) =
+      match get_token_auto(&mut spotify, config_port, client_config.encrypt_secrets).await {
+        Some(token) => get_spotify(token, &client_config),
+        None => {
+          println!("\nSpotify auth failed");
+          return Ok(());
+        }
+      };
     (Some(config_paths), spotify, token_expiry)
   };
 
@@ -442,7 +445,6 @@ of the app. Beware that this comes at a CPU cost!",
       user_config.behavior.playback_poll_secs =
         user_config.behavior.playback_poll_secs.clamp(1, 30);
       user_config.behavior.volume_increment = user_config.behavior.volume_increment.clamp(1, 25);
-      user_config.terminal.enable_mouse = user_config.behavior.enable_mouse;
     }
     if let Some(s) = saved.spotify.clone() {
       user_config.spotify = s;
@@ -732,7 +734,7 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
   if user_config.terminal.alt_screen {
     execute!(stdout, EnterAlternateScreen)?;
   }
-  if user_config.terminal.enable_mouse {
+  if user_config.behavior.enable_mouse {
     execute!(stdout, EnableMouseCapture)?;
   }
   execute!(stdout, EnableFocusChange)?;
@@ -1117,7 +1119,7 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
 
   close_application(
     user_config.terminal.alt_screen,
-    user_config.terminal.enable_mouse,
+    user_config.behavior.enable_mouse,
   )?;
 
   Ok(())

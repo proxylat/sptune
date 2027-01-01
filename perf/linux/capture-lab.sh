@@ -1,25 +1,15 @@
 #!/usr/bin/env bash
 # Linux Bare-Metal Lab Collector for sptune:
 #   - Probes PMU (kernel.perf_event_paranoid <= 1) -> perf stat hardware counters
-#   - Runs full perf/run-perf.sh --mode lab --skip-tests
+#   - Runs full perf/run-perf.sh --mode lab
 #   - Native perf + inferno SVG flamegraph (+ differential flamegraph vs prior run)
-#   - valgrind --tool=massif (+ optional --with-dhat) heap profile
+#   - valgrind --tool=massif + valgrind --tool=dhat heap profiles
 #   - strace -c syscall histogram + optional rootless bpftrace (sched_switch + tcp_v4_connect)
 #   - Live audio & network probes
 set -euo pipefail
 
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-WITH_DHAT=0
-OUT_DIR=""
-
-while [ $# -gt 0 ]; do
-  case "$1" in
-    --with-dhat) WITH_DHAT=1; shift ;;
-    *) OUT_DIR="$1"; shift ;;
-  esac
-done
-
-OUT_DIR="${OUT_DIR:-$REPO_ROOT/perf-out/$(date +%Y%m%d-%H%M%S)-lab}"
+OUT_DIR="${1:-$REPO_ROOT/perf-out/$(date +%Y%m%d-%H%M%S)-lab}"
 mkdir -p "$OUT_DIR/bare"
 
 for tool in perf inferno-collapse-perf inferno-flamegraph valgrind strace curl; do
@@ -70,11 +60,9 @@ valgrind --tool=massif --massif-out-file="$OUT_DIR/bare/massif.out" \
   "$BIN" --version >"$OUT_DIR/bare/massif.log" 2>&1
 command -v ms_print >/dev/null 2>&1 && ms_print "$OUT_DIR/bare/massif.out" >"$OUT_DIR/bare/massif.txt" 2>&1
 
-if [ "$WITH_DHAT" -eq 1 ]; then
-  echo "Running valgrind --tool=dhat..."
-  valgrind --tool=dhat --dhat-out-file="$OUT_DIR/bare/dhat.out" \
-    "$BIN" --version >"$OUT_DIR/bare/dhat.log" 2>&1
-fi
+echo "Running valgrind --tool=dhat..."
+valgrind --tool=dhat --dhat-out-file="$OUT_DIR/bare/dhat.out" \
+  "$BIN" --version >"$OUT_DIR/bare/dhat.log" 2>&1
 
 # Syscall histogram via strace -c
 strace -c -f -o "$OUT_DIR/bare/strace-summary.txt" "$BIN" --version >/dev/null 2>&1

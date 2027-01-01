@@ -1,6 +1,7 @@
 import contextlib
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -144,7 +145,15 @@ class TestPerfPipeline(unittest.TestCase):
                 },
                 "iai": [{"name": "iai::render_frame", "ir": 900}],
             }), encoding="utf-8")
-            delta.main([str(cur), str(base), "--mode", "ci", "--auto-ratchet"])
+            old_ci = os.environ.pop("CI", None)
+            old_gha = os.environ.pop("GITHUB_ACTIONS", None)
+            try:
+                delta.main([str(cur), str(base), "--mode", "ci"])
+            finally:
+                if old_ci is not None:
+                    os.environ["CI"] = old_ci
+                if old_gha is not None:
+                    os.environ["GITHUB_ACTIONS"] = old_gha
             updated = json.loads(base.read_text(encoding="utf-8"))
             self.assertEqual(updated["iai"][0]["ir"], 900)
             self.assertEqual(updated["quality"]["semgrep_findings"], 0)
@@ -166,9 +175,17 @@ class TestPerfPipeline(unittest.TestCase):
                 "iai": [],
                 "alloc_metrics": [{"suite": "alloc", "name": "frame_bytes", "value": 80}],
             }), encoding="utf-8")
+            old_ci = os.environ.pop("CI", None)
+            old_gha = os.environ.pop("GITHUB_ACTIONS", None)
             err_buf = io.StringIO()
-            with contextlib.redirect_stderr(err_buf):
-                delta.main([str(cur), str(base), "--mode", "ci", "--auto-ratchet"])
+            try:
+                with contextlib.redirect_stderr(err_buf):
+                    delta.main([str(cur), str(base), "--mode", "ci"])
+            finally:
+                if old_ci is not None:
+                    os.environ["CI"] = old_ci
+                if old_gha is not None:
+                    os.environ["GITHUB_ACTIONS"] = old_gha
             self.assertIn("missing iai metrics", err_buf.getvalue())
             after = json.loads(base.read_text(encoding="utf-8"))
             self.assertEqual(after, base_obj)

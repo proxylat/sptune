@@ -2,7 +2,7 @@ use anyhow::{anyhow, Error, Result};
 use serde::{Deserialize, Serialize};
 use std::{
   fs,
-  io::{stdin, Write},
+  io::stdin,
   path::{Path, PathBuf},
 };
 
@@ -15,21 +15,6 @@ const CONFIG_DIR: &str = ".config";
 const APP_CONFIG_DIR: &str = "sptune";
 const TOKEN_CACHE_FILE: &str = ".spotify_token_cache.json";
 
-// Windows has no unix permission bits: lock a secrets file to the current
-// user only via icacls (strip inheritance, grant full control to %USERNAME%).
-// Best effort — failures are ignored so a locked-down box never breaks launch.
-#[cfg(windows)]
-fn lock_file_to_current_user(path: &Path) {
-  if let Ok(user) = std::env::var("USERNAME") {
-    let _ = std::process::Command::new("icacls")
-      .arg(path)
-      .arg("/inheritance:r")
-      .arg("/grant:r")
-      .arg(format!("{}:(F)", user))
-      .output();
-  }
-}
-
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ClientConfig {
   pub client_id: String,
@@ -37,6 +22,8 @@ pub struct ClientConfig {
   /// OAuth PKCE callback port (defaults to 8888), paired with `client_id`.
   pub port: Option<u16>,
   pub soloist_api_key: Option<String>,
+  #[serde(skip)]
+  pub encrypt_secrets: bool,
 }
 
 pub struct ConfigPaths {
@@ -51,6 +38,7 @@ impl ClientConfig {
       device_id: None,
       port: None,
       soloist_api_key: None,
+      encrypt_secrets: false,
     }
   }
 
@@ -89,26 +77,11 @@ impl ClientConfig {
 
         let config_file_path = &app_config_dir.join(FILE_NAME);
         let token_cache_path = &app_config_dir.join(TOKEN_CACHE_FILE);
-        #[cfg(unix)]
-        {
-          if token_cache_path.exists() {
-            let _ = fs::set_permissions(token_cache_path, fs::Permissions::from_mode(0o600));
-          }
-          if config_file_path.exists() {
-            let _ = fs::set_permissions(config_file_path, fs::Permissions::from_mode(0o600));
-          }
+        if token_cache_path.exists() {
+          crate::vault::lock_secret_file(token_cache_path);
         }
-
-        #[cfg(windows)]
-        {
-          // Token cache is written by rspotify, not us — re-lock on every
-          // launch in case it was recreated. Two fast icacls spawns.
-          if token_cache_path.exists() {
-            lock_file_to_current_user(token_cache_path);
-          }
-          if config_file_path.exists() {
-            lock_file_to_current_user(config_file_path);
-          }
+        if config_file_path.exists() {
+          crate::vault::lock_secret_file(config_file_path);
         }
 
         let paths = ConfigPaths {
@@ -124,23 +97,19 @@ impl ClientConfig {
 
   pub fn set_device_id(&mut self, device_id: String) -> Result<()> {
     let paths = self.get_or_build_paths()?;
-    let config_string = fs::read_to_string(&paths.config_file_path)?;
+    let config_string = crate::vault::read_secret_file(&paths.config_file_path, FILE_NAME)?;
     let mut config_yml: ClientConfig = serde_saphyr::from_str(&config_string)?;
 
     self.device_id = Some(device_id.clone());
     config_yml.device_id = Some(device_id);
 
     let new_config = serde_saphyr::to_string(&config_yml)?;
-    let mut config_file = fs::File::create(&paths.config_file_path)?;
-    write!(config_file, "{}", new_config)?;
-    #[cfg(unix)]
-    {
-      let _ = fs::set_permissions(&paths.config_file_path, fs::Permissions::from_mode(0o600));
-    }
-    #[cfg(windows)]
-    {
-      lock_file_to_current_user(&paths.config_file_path);
-    }
+    crate::vault::write_secret_file(
+      &paths.config_file_path,
+      FILE_NAME,
+      &new_config,
+      self.encrypt_secrets,
+    )?;
     Ok(())
   }
 
@@ -148,30 +117,27 @@ impl ClientConfig {
   /// Assumes the file exists (load_config creates it on first run).
   pub fn save_soloist_api_key(&mut self, key: &str) -> Result<()> {
     let paths = self.get_or_build_paths()?;
-    let config_string = fs::read_to_string(&paths.config_file_path)?;
+    let config_string = crate::vault::read_secret_file(&paths.config_file_path, FILE_NAME)?;
     let mut config_yml: ClientConfig = serde_saphyr::from_str(&config_string)?;
 
     self.soloist_api_key = Some(key.to_string());
     config_yml.soloist_api_key = Some(key.to_string());
 
     let new_config = serde_saphyr::to_string(&config_yml)?;
-    let mut config_file = fs::File::create(&paths.config_file_path)?;
-    write!(config_file, "{}", new_config)?;
-    #[cfg(unix)]
-    {
-      let _ = fs::set_permissions(&paths.config_file_path, fs::Permissions::from_mode(0o600));
-    }
-    #[cfg(windows)]
-    {
-      lock_file_to_current_user(&paths.config_file_path);
-    }
+    crate::vault::write_secret_file(
+      &paths.config_file_path,
+      FILE_NAME,
+      &new_config,
+      self.encrypt_secrets,
+    )?;
     Ok(())
   }
 
   pub fn load_config(&mut self) -> Result<()> {
     let paths = self.get_or_build_paths()?;
     if paths.config_file_path.exists() {
-      let config_string = fs::read_to_string(&paths.config_file_path)?;
+      self.encrypt_secrets = crate::vault::file_is_encrypted(&paths.config_file_path);
+      let config_string = crate::vault::read_secret_file(&paths.config_file_path, FILE_NAME)?;
       let config_yml: ClientConfig = serde_saphyr::from_str(&config_string)?;
 
       self.client_id = config_yml.client_id;
@@ -210,30 +176,36 @@ impl ClientConfig {
       stdin().read_line(&mut port)?;
       let port = port.trim().parse::<u16>().unwrap_or(DEFAULT_PORT);
 
+      let mut encrypt_input = String::new();
+      println!("\nEncrypt local credentials at rest with OS keyring + XChaCha20-Poly1305? [y/N]: ");
+      stdin().read_line(&mut encrypt_input)?;
+      let mut encrypt = matches!(
+        encrypt_input.trim().to_ascii_lowercase().as_str(),
+        "y" | "yes"
+      );
+      if encrypt {
+        if let Err(e) = crate::vault::ensure_keyring_ready() {
+          eprintln!("OS keyring unavailable ({e}); falling back to 0600 plaintext storage.");
+          encrypt = false;
+        }
+      }
+
       let config_yml = ClientConfig {
         client_id,
         device_id: None,
         port: Some(port),
         soloist_api_key: None,
+        encrypt_secrets: encrypt,
       };
 
       let content_yml = serde_saphyr::to_string(&config_yml)?;
-
-      let mut new_config = fs::File::create(&paths.config_file_path)?;
-      write!(new_config, "{}", content_yml)?;
-      #[cfg(unix)]
-      {
-        let _ = fs::set_permissions(&paths.config_file_path, fs::Permissions::from_mode(0o600));
-      }
-      #[cfg(windows)]
-      {
-        lock_file_to_current_user(&paths.config_file_path);
-      }
+      crate::vault::write_secret_file(&paths.config_file_path, FILE_NAME, &content_yml, encrypt)?;
 
       self.client_id = config_yml.client_id.clone();
       self.device_id = config_yml.device_id.clone();
       self.port = config_yml.port;
       self.soloist_api_key = config_yml.soloist_api_key.clone();
+      self.encrypt_secrets = encrypt;
 
       println!(
         "\nConfig saved. Make sure http://127.0.0.1:{}/callback is in your Spotify dashboard Redirect URIs.",

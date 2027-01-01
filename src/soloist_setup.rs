@@ -153,37 +153,8 @@ pub async fn run_setup(
     name
   };
 
-  // Binary: manual download page first, auto-install on consent.
-  #[cfg(target_os = "linux")]
-  let mut binary_path = user_config.soloist.binary_path.clone();
-  #[cfg(not(target_os = "linux"))]
-  let binary_path = user_config.soloist.binary_path.clone();
-  if !binary_found(&user_config.soloist) {
-    println!(
-      "\nDownload the Soloist binary (per-user, do not redistribute) from {}\nBuilds expire after 90 days — re-download when it stops starting.",
-      DOWNLOADS_URL
-    );
-    #[cfg(target_os = "linux")]
-    if prompt_yes("Download and install it automatically now? [y/N]: ")? {
-      match auto_install().await {
-        Ok(Some(bin)) => {
-          println!("Installed to {}", bin.display());
-          let (_, needs_path) = install_dir();
-          binary_path = if needs_path {
-            bin.to_string_lossy().into_owned()
-          } else {
-            String::new()
-          };
-        }
-        Ok(None) => {}
-        Err(e) => println!("Auto-install failed ({:#}); install it manually.", e),
-      }
-    }
-    #[cfg(not(target_os = "linux"))]
-    println!("(Auto-install is Linux-only; on this machine point it at a remote Soloist or install manually on your Linux box.)");
-  }
-
   client_config.save_soloist_api_key(&key)?;
+  let binary_path = user_config.soloist.binary_path.clone();
   user_config.save_soloist_config(true, &device_name, &binary_path)?;
 
   // Length only — never echo the key itself.
@@ -193,6 +164,38 @@ pub async fn run_setup(
     "\nSetup saved. Pair once: open the official Spotify desktop or mobile app on the same network (the web player can't do this — browsers can't see LAN devices), find \"{}\" under Devices, and connect — after that it stays paired.",
     device_name
   );
+
+  // Always offer to install or update the Soloist binary at the end.
+  println!(
+    "\nDownload the Soloist binary (per-user, do not redistribute) from {}\nBuilds expire after 90 days — re-download when it stops starting.",
+    DOWNLOADS_URL
+  );
+  #[cfg(target_os = "linux")]
+  {
+    let label = if binary_found(&user_config.soloist) {
+      "Soloist binary found. Download and install/update it now? [y/N]: "
+    } else {
+      "Download and install it automatically now? [y/N]: "
+    };
+    if prompt_yes(label)? {
+      match auto_install().await {
+        Ok(Some(bin)) => {
+          println!("Installed to {}", bin.display());
+          let (_, needs_path) = install_dir();
+          let updated_path = if needs_path {
+            bin.to_string_lossy().into_owned()
+          } else {
+            String::new()
+          };
+          user_config.save_soloist_config(true, &device_name, &updated_path)?;
+        }
+        Ok(None) => {}
+        Err(e) => println!("Auto-install failed ({:#}); install it manually.", e),
+      }
+    }
+  }
+  #[cfg(not(target_os = "linux"))]
+  println!("(Auto-install is Linux-only; on this machine point it at a remote Soloist or install manually on your Linux box.)");
   Ok(())
 }
 

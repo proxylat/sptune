@@ -3,11 +3,13 @@
 
 Compares current perf-summary.json against a baseline JSON, prints an
 aligned ASCII perf_delta_sum table, and exits non-zero on regressions.
+Replaces baseline automatically when faster with zero warnings on full local runs.
 Stdlib only.
 """
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -259,12 +261,9 @@ def main(argv):
     ap.add_argument("baseline", help="Path to baseline JSON")
     ap.add_argument("--mode", choices=["ci", "lab"], default="ci")
     ap.add_argument("--adopt", action="store_true", help="Copy current summary to baseline path and exit 0")
-    ap.add_argument(
-        "--auto-ratchet",
-        action="store_true",
-        help="Auto-adopt locally when PASS with no WARN and at least one IMPROVED",
-    )
     args = ap.parse_args(argv)
+
+    auto_ratchet = not (os.environ.get("CI") or os.environ.get("GITHUB_ACTIONS"))
 
     if args.adopt:
         Path(args.baseline).parent.mkdir(parents=True, exist_ok=True)
@@ -273,7 +272,7 @@ def main(argv):
         return
 
     if not Path(args.baseline).is_file():
-        if args.auto_ratchet:
+        if auto_ratchet:
             Path(args.baseline).parent.mkdir(parents=True, exist_ok=True)
             Path(args.baseline).write_text(Path(args.current).read_text(encoding="utf-8"), encoding="utf-8")
             print(f"Auto-seeded {args.current} -> {args.baseline}")
@@ -287,7 +286,7 @@ def main(argv):
         print(f"FAILED: {len(regressions)} regression(s) exceeded {args.mode} gate.", file=sys.stderr)
         sys.exit(1)
 
-    if args.auto_ratchet:
+    if auto_ratchet:
         has_warn = "\n" in table and " WARN" in table
         has_imp = " IMPROVED" in table
         if not has_warn and has_imp:

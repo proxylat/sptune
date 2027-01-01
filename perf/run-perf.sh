@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Unified CI & Lab performance + security harness for sptune.
-# Usage: bash perf/run-perf.sh [--mode ci|lab] [--skip-tests] [--out DIR] [--adopt] [--auto-ratchet]
+# Usage: bash perf/run-perf.sh [--mode ci|lab] [--out DIR] [--adopt]
 set -euo pipefail
 
 # Keep tests and iai instruction counts independent of the caller's terminal.
@@ -10,23 +10,43 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$REPO_ROOT"
 
 MODE="ci"
-SKIP_TESTS=0
-SKIP_STATIC=0
 OUT_DIR=""
 ADOPT=0
-AUTO_RATCHET=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
     --mode) MODE="$2"; shift 2 ;;
-    --skip-tests) SKIP_TESTS=1; shift ;;
-    --skip-static) SKIP_STATIC=1; shift ;;
     --out) OUT_DIR="$2"; shift 2 ;;
     --adopt) ADOPT=1; shift ;;
-    --auto-ratchet) AUTO_RATCHET=1; shift ;;
     *) echo "Unknown arg: $1" >&2; exit 2 ;;
   esac
 done
+
+tree_is_verified() {
+  local stamp_file="$REPO_ROOT/.git/lab-verified-tree"
+  [ -f "$stamp_file" ] || return 1
+  local stamp_tree cur_tree=""
+  stamp_tree="$(cut -d'|' -f1 "$stamp_file" 2>/dev/null || true)"
+  [ -n "$stamp_tree" ] || return 1
+  if [ -z "$(git -C "$REPO_ROOT" status --porcelain 2>/dev/null || true)" ]; then
+    cur_tree="$(git -C "$REPO_ROOT" rev-parse 'HEAD^{tree}' 2>/dev/null || true)"
+  else
+    local git_dir tmp_idx
+    git_dir="$(git -C "$REPO_ROOT" rev-parse --git-dir 2>/dev/null || true)"
+    [ -n "$git_dir" ] || return 1
+    case "$git_dir" in /*) ;; *) git_dir="$REPO_ROOT/$git_dir" ;; esac
+    tmp_idx="$git_dir/lab-tmp-index.$$"
+    if [ -f "$git_dir/index" ]; then cp "$git_dir/index" "$tmp_idx"; else rm -f "$tmp_idx"; fi
+    cur_tree="$(GIT_INDEX_FILE="$tmp_idx" git -C "$REPO_ROOT" add -A >/dev/null 2>&1 && GIT_INDEX_FILE="$tmp_idx" git -C "$REPO_ROOT" write-tree 2>/dev/null || true)"
+    rm -f "$tmp_idx"
+  fi
+  [ -n "$cur_tree" ] && [ "$stamp_tree" = "$cur_tree" ]
+}
+
+ALREADY_VERIFIED=0
+if tree_is_verified; then
+  ALREADY_VERIFIED=1
+fi
 
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/perf-out/$(date +%Y%m%d-%H%M%S)-$MODE}"
 mkdir -p "$OUT_DIR"
@@ -37,9 +57,9 @@ WARN_COUNT=$(grep -cE '^warning(\[|: )' "$OUT_DIR/build.log" || true)
 BIN="$REPO_ROOT/target/release/sptune"
 BIN_BYTES=$(stat -c %s "$BIN" 2>/dev/null || wc -c < "$BIN")
 
-# 2. Tests (run by default; pass --skip-tests to omit)
+# 2. Tests (auto-skipped when current tree is already verified)
 TESTS_FAILED=0
-if [ "$SKIP_TESTS" -eq 0 ]; then
+if [ "$ALREADY_VERIFIED" -eq 0 ]; then
   if ! RUSTFLAGS="-D warnings" cargo test --workspace --locked --quiet; then
     TESTS_FAILED=1
   fi
@@ -65,7 +85,7 @@ SEMGREP_FINDINGS="null"
 AUDIT_VULNS="null"
 RIPWIRE_GATING="null"
 
-if [ "$SKIP_STATIC" -eq 0 ]; then
+if [ "$ALREADY_VERIFIED" -eq 0 ]; then
   if command -v ast-grep >/dev/null 2>&1 && [ -f sgconfig.yml ]; then
     if ! ast-grep scan >"$OUT_DIR/ast-grep.log" 2>&1; then
       AST_FINDINGS=$(grep -c "error\[" "$OUT_DIR/ast-grep.log" || echo 1)
@@ -209,16 +229,14 @@ if ! cargo bench --bench alloc --locked >"$OUT_DIR/alloc.log" 2>&1; then
   exit 1
 fi
 
-# 6. Deterministic Callgrind (iai) — required in ci/lab unless SPTUNE_ALLOW_PARTIAL=1
+# 6. Deterministic Callgrind (iai) — required in ci/lab
 if command -v valgrind >/dev/null 2>&1 && command -v iai-callgrind-runner >/dev/null 2>&1; then
   if ! cargo bench --bench iai --locked >"$OUT_DIR/iai.log" 2>&1; then
     cat "$OUT_DIR/iai.log" >&2
     exit 3
   fi
-elif [ "${SPTUNE_ALLOW_PARTIAL:-0}" = "1" ]; then
-  echo "WARN: valgrind or iai-callgrind-runner missing; skipping iai (SPTUNE_ALLOW_PARTIAL=1)" >&2
 else
-  echo "ERROR: valgrind and iai-callgrind-runner are required (set SPTUNE_ALLOW_PARTIAL=1 to bypass)" >&2
+  echo "ERROR: valgrind and iai-callgrind-runner are required" >&2
   exit 1
 fi
 
@@ -244,7 +262,6 @@ BASELINE="$REPO_ROOT/perf/baselines/linux.json"
 
 DELTA_ARGS=("$OUT_DIR/perf-summary.json" "$BASELINE" --mode "$MODE")
 [ "$ADOPT" -eq 1 ] && DELTA_ARGS+=(--adopt)
-[ "$AUTO_RATCHET" -eq 1 ] && DELTA_ARGS+=(--auto-ratchet)
 set +e
 python3 "$REPO_ROOT/perf/delta.py" "${DELTA_ARGS[@]}"
 delta_rc=$?

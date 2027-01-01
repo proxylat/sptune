@@ -531,7 +531,6 @@ impl Default for SoloistConfig {
 
 #[derive(Default, Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct TerminalConfigString {
-  pub enable_mouse: Option<bool>,
   pub progress_seek: Option<bool>,
   pub unicode_borders: Option<bool>,
   pub truecolor: Option<bool>,
@@ -541,7 +540,6 @@ pub struct TerminalConfigString {
 
 #[derive(Clone, Debug)]
 pub struct TerminalConfig {
-  pub enable_mouse: bool,
   pub progress_seek: bool,
   pub unicode_borders: bool,
   pub truecolor: bool,
@@ -553,7 +551,6 @@ pub struct TerminalConfig {
 impl Default for TerminalConfig {
   fn default() -> Self {
     Self {
-      enable_mouse: true,
       progress_seek: true,
       unicode_borders: true,
       truecolor: true,
@@ -886,7 +883,6 @@ impl UserConfig {
 
     if let Some(enable_mouse) = behavior_config.enable_mouse {
       self.behavior.enable_mouse = enable_mouse;
-      self.terminal.enable_mouse = enable_mouse;
     }
     if let Some(show_album) = behavior_config.show_album_column {
       self.behavior.show_album_column = show_album;
@@ -917,10 +913,6 @@ impl UserConfig {
   }
 
   pub fn load_terminal_config(&mut self, t: TerminalConfigString) {
-    if let Some(v) = t.enable_mouse {
-      self.terminal.enable_mouse = v;
-      self.behavior.enable_mouse = v;
-    }
     if let Some(v) = t.progress_seek {
       self.terminal.progress_seek = v;
     }
@@ -939,10 +931,6 @@ impl UserConfig {
   }
 
   fn apply_terminal_override(&mut self, t: &TerminalConfigString) {
-    if let Some(v) = t.enable_mouse {
-      self.terminal.enable_mouse = v;
-      self.behavior.enable_mouse = v;
-    }
     if let Some(v) = t.progress_seek {
       self.terminal.progress_seek = v;
     }

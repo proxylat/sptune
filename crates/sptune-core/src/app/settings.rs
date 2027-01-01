@@ -24,7 +24,6 @@ impl App {
       }
       4 => {
         self.user_config.behavior.enable_mouse = !self.user_config.behavior.enable_mouse;
-        self.user_config.terminal.enable_mouse = self.user_config.behavior.enable_mouse;
       }
       5 => {
         let presets = theme_presets();

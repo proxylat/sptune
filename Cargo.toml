@@ -38,6 +38,9 @@ arboard = { version = "3.6.1", default-features = false }
 crossterm = "0.29.0"
 tokio = { version = "1.53.1", features = ["rt", "sync", "time", "net"] }
 reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+chacha20poly1305 = { version = "0.10", default-features = false, features = ["alloc", "getrandom"] }
+zeroize = "1"
 chrono = "0.4"
 futures = "0.3"
 clap_complete = "4.6.12"
