@@ -13,12 +13,13 @@ updates:
         update-types: ["minor", "patch"]
     open-pull-requests-limit: 5
     labels: ["dependencies"]
-  # Dependabot cargo updater crashes with "No Cargo.toml!" when cooldown is set.
-  - package-ecosystem: "cargo" # zizmor: ignore[dependabot-cooldown]
+  - package-ecosystem: "cargo"
     directory: "/"
     schedule:
       interval: "weekly"
       day: "monday"
+    cooldown:
+      default-days: 7
     groups:
       minor-patch:
         patterns: ["*"]
