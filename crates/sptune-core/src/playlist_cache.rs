@@ -6,7 +6,7 @@ use std::{
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
-use crate::library_cache::CACHE_ENABLED;
+use crate::library_cache::{cache_ttl_secs, CACHE_ENABLED};
 use rspotify::model::{Id, PlaylistItem};
 use serde::{Deserialize, Serialize};
 
@@ -16,8 +16,6 @@ const CONFIG_DIR: &str = ".config";
 const APP_CONFIG_DIR: &str = "sptune";
 const PLAYLISTS_DIR: &str = "playlists_v3";
 const MAX_CACHED_PLAYLISTS: usize = 30;
-/// Entries older than this are evicted on load (ToS: no indefinite storage).
-const CACHE_TTL_SECS: u64 = 7 * 86400;
 
 /// Strip unused Spotify metadata fields (URLs, markets, redundant album
 /// artists, extra cover thumbnails) from a cached item to cut disk & heap size.
@@ -50,18 +48,19 @@ fn slim_playlist_item(item: &mut PlaylistItem) {
   }
 }
 
-#[cfg(all(target_env = "gnu", not(miri)))]
+#[cfg(all(target_os = "linux", target_env = "gnu", not(miri)))]
 fn trim_heap() {
   extern "C" {
     fn malloc_trim(pad: usize) -> i32;
   }
-  // Release large temporary JSON parse buffers back to the OS.
+  // SAFETY: `malloc_trim(0)` is a thread-safe glibc extension with no pointer arguments;
+  // it releases free heap arenas back to the OS.
   unsafe {
     malloc_trim(0);
   }
 }
 
-#[cfg(not(all(target_env = "gnu", not(miri))))]
+#[cfg(not(all(target_os = "linux", target_env = "gnu", not(miri))))]
 fn trim_heap() {}
 
 /// Stable identity of a playlist item (track or episode uri).
@@ -73,9 +72,10 @@ pub fn playlist_item_uri(item: &PlaylistItem) -> Option<String> {
   }
 }
 
-/// Cached track list of a playlist, keyed by playlist id. Entries live 7
-/// days; the screen is served from cache and merged with a delta probe
-// terms — only PlaylistItem/FullTrack metadata, no audio features; reconciled via snapshot_id tail probe (backend.rs:1787); SAVED_CHECK_TTL 300s (backend.rs:643) for ❤️
+/// Cached track list of a playlist, keyed by playlist id. Entries expire
+/// after `cache_ttl_secs()` (default 24h); the screen is served from cache
+/// and merged with a delta probe
+// terms — only PlaylistItem/FullTrack metadata, no audio features; reconciled via snapshot_id tail probe; saved-check TTL caches ❤️ state
 /// (tail fetch) on open, so a changed playlist picks up new tracks only.
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct CachedPlaylist {
@@ -183,7 +183,7 @@ impl PlaylistCache {
     let file = self.playlist_file(key);
     if let Ok(contents) = fs::read_to_string(&file) {
       if let Ok(mut entry) = serde_json::from_str::<CachedPlaylist>(&contents) {
-        if now_secs().saturating_sub(entry.fetched_at) < CACHE_TTL_SECS {
+        if now_secs().saturating_sub(entry.fetched_at) < cache_ttl_secs() {
           for item in &mut entry.items {
             slim_playlist_item(item);
           }
@@ -461,7 +461,7 @@ impl PlaylistCache {
     }
     let tmp = path.with_extension("json.tmp");
     if fs::write(&tmp, json).is_ok() {
-      #[cfg(unix)]
+      #[cfg(all(unix, not(miri)))]
       {
         use std::os::unix::fs::PermissionsExt;
         let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));

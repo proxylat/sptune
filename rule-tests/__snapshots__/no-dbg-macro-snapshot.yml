@@ -1,0 +1,8 @@
+id: no-dbg-macro
+snapshots:
+  "fn log_val(x: i32) -> i32 {\n    dbg!(x)\n}\n":
+    labels:
+    - source: dbg!(x)
+      style: primary
+      start: 32
+      end: 39

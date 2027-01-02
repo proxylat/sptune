@@ -227,8 +227,12 @@ fn playlist_item_uri_one() {
   black_box(playlist_item_uri(black_box(&one)));
 }
 
-#[library_benchmark]
-fn lcg_rand_idx() {
+fn warm_lcg() {
+  black_box(rand_idx(10_000));
+}
+
+#[library_benchmark(setup = warm_lcg)]
+fn lcg_rand_idx(_: ()) {
   black_box(rand_idx(black_box(10_000)));
 }
 
@@ -284,9 +288,8 @@ library_benchmark_group!(
 
 main!(
   config = LibraryBenchmarkConfig::default()
-    // iai clears the env for runs by default; valgrind needs VALGRIND_LIB
-    // to locate its tool binaries on machines with a non-/usr install.
-    .env_clear(false)
-    // PLAN.md CI rule: PR must not regress Ir by more than 2%.
+    // Keep env cleared for deterministic getenv() Ir; only pass VALGRIND_LIB.
+    .pass_through_env("VALGRIND_LIB")
+    // CI rule: PR must not regress Ir by more than 2%.
     .tool(Callgrind::default().soft_limits([(EventKind::Ir, 2.0)]));
   library_benchmark_groups = cache_reads, config_loads, render);

@@ -11,6 +11,8 @@ struct CountingAlloc;
 static ALLOC_COUNT: AtomicUsize = AtomicUsize::new(0);
 static ALLOC_BYTES: AtomicUsize = AtomicUsize::new(0);
 
+// SAFETY: Delegates all allocation and deallocation directly to `std::alloc::System`
+// while recording counts in lock-free atomics.
 unsafe impl GlobalAlloc for CountingAlloc {
   unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
     ALLOC_COUNT.fetch_add(1, Ordering::Relaxed);

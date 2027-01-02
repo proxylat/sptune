@@ -10,4 +10,6 @@ ignores:
   - "crates/sptune-core/src/soloist_ws.rs"
   - "crates/sptune-tui/src/widgets.rs"
 rule:
-  pattern: "#[allow($$$)]"
+  any:
+    - pattern: "#[allow($$$)]"
+    - pattern: "#![allow($$$)]"

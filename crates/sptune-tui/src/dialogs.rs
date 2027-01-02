@@ -238,8 +238,24 @@ pub fn draw_error_screen(f: &mut Frame, app: &App) {
     ),
   ]);
 
+  let inner_width = chunks[0].width.saturating_sub(2).max(1) as usize;
+  let viewport = chunks[0].height.saturating_sub(2) as usize;
+  let total_lines = wrapped_line_count(&playing_text, inner_width);
+  let max_scroll = total_lines.saturating_sub(viewport).min(u16::MAX as usize) as u16;
+  let scroll = app.error_scroll_offset.min(max_scroll);
+  let title = if total_lines > viewport {
+    format!(
+      "Error (j/k or wheel to scroll — {}/{})",
+      scroll as usize + 1,
+      max_scroll as usize + 1
+    )
+  } else {
+    "Error".to_string()
+  };
+
   let playing_paragraph = Paragraph::new(playing_text)
     .wrap(Wrap { trim: true })
+    .scroll((scroll, 0))
     .style(Style::default().fg(app.user_config.theme.text))
     .block(
       Block::default()
@@ -250,12 +266,30 @@ pub fn draw_error_screen(f: &mut Frame, app: &App) {
           BorderType::Plain
         })
         .title(Span::styled(
-          "Error",
+          title,
           Style::default().fg(app.user_config.theme.error_border),
         ))
         .border_style(Style::default().fg(app.user_config.theme.error_border)),
     );
   f.render_widget(playing_paragraph, chunks[0]);
+  if total_lines > viewport {
+    draw_scrollbar(f, app, chunks[0], total_lines, viewport, scroll as usize);
+  }
+}
+
+fn wrapped_line_count(lines: &[Line<'_>], width: usize) -> usize {
+  let w = width.max(1);
+  lines
+    .iter()
+    .map(|line| {
+      let len = line.width();
+      if len == 0 {
+        1
+      } else {
+        len.div_ceil(w)
+      }
+    })
+    .sum()
 }
 
 pub fn draw_device_list(f: &mut Frame, app: &App) {
@@ -629,4 +663,45 @@ pub(super) fn draw_seek_dialog(f: &mut Frame, app: &App) {
   .alignment(Alignment::Center);
 
   f.render_widget(text, rect);
+}
+
+#[cfg(test)]
+mod error_scroll_tests {
+  use super::{draw_error_screen, wrapped_line_count};
+  use ratatui::{backend::TestBackend, text::Line, Terminal};
+  use sptune_core::app::App;
+
+  #[test]
+  fn wrapped_line_count_accounts_for_empty_and_long_lines() {
+    let lines = vec![
+      Line::from(""),
+      Line::from("abcde"),
+      Line::from("abcdefghij"),
+    ];
+    assert_eq!(wrapped_line_count(&lines, 4), 1 + 2 + 3);
+  }
+
+  #[test]
+  fn error_screen_renders_scroll_title_when_log_overflows() {
+    let mut app = App::default();
+    let long_log = (1..=30)
+      .map(|i| format!("soloist log line {i}"))
+      .collect::<Vec<_>>()
+      .join("\n");
+    app.push_api_error(long_log);
+    app.error_scroll_offset = 5;
+
+    let backend = TestBackend::new(60, 20);
+    let mut terminal = Terminal::new(backend).unwrap();
+    terminal.draw(|f| draw_error_screen(f, &app)).unwrap();
+
+    let buf = terminal.backend().buffer();
+    let top_row: String = (0..60)
+      .map(|x| buf.cell((x, 5)).unwrap().symbol().to_string())
+      .collect();
+    assert!(
+      top_row.contains("j/k or wheel to scroll"),
+      "expected scroll hint in title row, got: {top_row:?}"
+    );
+  }
 }

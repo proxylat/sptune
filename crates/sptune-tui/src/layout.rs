@@ -1122,6 +1122,7 @@ mod tests {
       lastfm_api_key: None,
       experimental_playlist_covers: false,
       player_event_hook: None,
+      cache_ttl_hours: 24,
     }
   }
 

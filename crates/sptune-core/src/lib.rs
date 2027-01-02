@@ -13,4 +13,5 @@ pub mod platform;
 pub mod playlist_cache;
 pub mod soloist_ws;
 pub mod user_config;
+pub mod vault;
 pub mod visualizer;

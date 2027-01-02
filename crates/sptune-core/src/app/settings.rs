@@ -24,7 +24,6 @@ impl App {
       }
       4 => {
         self.user_config.behavior.enable_mouse = !self.user_config.behavior.enable_mouse;
-        self.user_config.terminal.enable_mouse = self.user_config.behavior.enable_mouse;
       }
       5 => {
         let presets = theme_presets();
@@ -97,6 +96,9 @@ impl App {
       }
       20 => {
         self.user_config.spotify.suspend_children = !self.user_config.spotify.suspend_children;
+        self.processes_suspended = self.user_config.spotify.suspend_children;
+        self.suspend_paused = false;
+        self.dispatch(IoEvent::ToggleProcessSuspend);
       }
       21 => {
         self.user_config.spotify.trim_working_set = !self.user_config.spotify.trim_working_set;

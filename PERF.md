@@ -1,110 +1,83 @@
-# PERF.md — Performance, Latency, Audio & Security Engineering Guide
+# Performance and security guide
 
-> **Core Rule — Objectivity & No Foul Play:** Every report prints raw measured numbers (`Min`, `Med`, `Avg`, `Max`, `StdDev`, sample count, host/OS metadata, and baseline delta) with zero cherry-picking, zero suppressed warnings, and zero unverified claims.
+Every report prints raw numbers (min, median, average, max, standard deviation, sample count, host info, and baseline delta) with no suppressed warnings.
 
-Written in Rust, using `iai-callgrind` (Valgrind), `criterion`, custom `GlobalAlloc` counting, `perf`, `inferno` SVG flamegraphs, `valgrind` (`massif`/`dhat`), `strace`, `bpftrace`, `cargo-audit`, `cargo-deny`, `semgrep`, `ast-grep`, and `ripwire`.
+## How checks run
 
----
+1. Static checks run on every commit and pull request: Rust formatting, Clippy with warnings as errors, structural rules (`ast-grep`), Semgrep, license and advisory checks (`cargo-deny` and `osv-scanner`), and local code-structure delta checks (`ripwire`).
+2. Functional tests run across Linux, Windows, and macOS, plus perf harness tests and audio spectral checks.
+3. Benchmarks run in CI mode (`./perf/run-perf.sh --mode ci`): instruction counts, per-frame and per-tick heap allocations, quick timing benchmarks (rendering, cache reads, ticks, startup latency, input-to-frame response, Soloist WebSocket round-trip, HTTP keep-alive, and audio FFT), cold-start time, and stripped release binary size.
+4. Summary output prints aligned tables to stdout and compares against the saved Linux baseline.
 
-## 1. Two-Tier Pipeline Architecture
+For hardware-level measurements on Linux, run `./perf/linux/capture-lab.sh`. It collects CPU cycles, IPC, cache and branch misses, flamegraphs, `massif` + `dhat` heap profiles (both always ON), syscall counts, optional eBPF traces, network timing probes, audio sink latency, and memory use compared against Spotify Desktop.
 
-```text
-                       EVERY COMMIT / PR (CI + Local Gate)
-┌───────────────────────────────────────────────────────────────────────────────────┐
-│  1. BUILD & SECURITY/STATIC GATE (0 warnings, 0 regressions)                      │
-│     • rustfmt --check benches/*.rs src/lib.rs                                     │
-│     • cargo clippy --workspace --all-targets -- -D warnings                       │
-│     • ast-grep scan (sgconfig.yml + rules/)                                       │
-│     • semgrep --config r/rust src/ crates/                                        │
-│     • cargo audit --json + cargo deny check (licenses, sources, bans)             │
-│     • ripwire . --quality-delta --scope="src/**,crates/**" --legend=compact       │
-├───────────────────────────────────────────────────────────────────────────────────┤
-│  2. FUNCTIONAL + CROSS-OS + HARNESS TESTS                                         │
-│     • RUSTFLAGS="-D warnings" cargo test --workspace --locked (Linux/Win/macOS)   │
-│     • python3 -m unittest discover -s perf/tests -v                               │
-│     • Audio spectral quality invariants (benches/audio.rs)                        │
-├───────────────────────────────────────────────────────────────────────────────────┤
-│  3. DETERMINISTIC & WALL-CLOCK BENCHMARKS (perf/run-perf.sh --mode ci)            │
-│     • CI caches target/ (Swatinem/rust-cache@v2) and iai-callgrind-runner         │
-│     • iai-callgrind (benches/iai.rs -> Ir <= +2% deterministic gate)              │
-│     • GlobalAlloc counter (benches/alloc.rs -> exact per-frame/tick allocs)       │
-│     • Criterion (--quick in CI): render, cache, tick, config, latency (TTFD +     │
-│       input-to-frame), network (Soloist WS RTT + HTTP keep-alive), audio (FFT)    │
-│     • Built-in cold-start timing loop + stripped release binary size              │
-├───────────────────────────────────────────────────────────────────────────────────┤
-│  4. OBJECTIVE SUMMARY & DELTA GATE (perf/summarize.py -> perf/delta.py)           │
-│     • Aligned ASCII tables -> stdout + SUMMARY.md + $GITHUB_STEP_SUMMARY     │
-│     • perf-summary.json compared vs perf/baselines/linux.json (--auto-ratchet)    │
-└───────────────────────────────────────────────────────────────────────────────────┘
-                                        │
-                                        ▼
-                      DEDICATED LINUX LAB (perf/linux/capture-lab.sh)
-┌───────────────────────────────────────────────────────────────────────────────────┐
-│  • sysctl kernel.perf_event_paranoid=1 -> perf stat (cycles, IPC, cache, branch)  │
-│  • Full Criterion (render, cache, tick, config, latency, network, audio)          │
-│  • Native perf + inferno SVG flamegraphs + inferno-diff-folded                    │
-│  • valgrind --tool=massif (+ ms_print) & optional --tool=dhat                     │
-│  • strace -c syscall histogram + optional rootless bpftrace (sched_switch + TCP)  │
-│  • Live probes: net-probe.sh (curl -w DNS/TCP/TLS/TTFB + ss -ti),                 │
-│    audio-probe (Linux pw-top/pactl, Windows WASAPI, macOS CoreAudio),             │
-│    perf/bench_perf.sh (/proc PSS/RSS/CPU% vs Spotify Desktop -> bench.md)         │
-└───────────────────────────────────────────────────────────────────────────────────┘
-```
+## Script map (`perf/`)
 
-### CI vs Lab Gate Thresholds (`perf/delta.py`)
+| Script | Purpose |
+| --- | --- |
+| `../verify.sh` | Unified repo gate sourcing `$LAB_GATE_LIB` (`--project-only`: fmt, clippy, static, cargo-audit, tests; `--perf-only`: `run-perf.sh --mode ci`; `--lab`: `capture-lab.sh` + `cargo-mutants`). |
+| `run-perf.sh` | Release build, cold-start timing, loopback bytes, `alloc`, `iai`, Criterion benches, then `summarize.py` and `delta.py`. Auto-skips tests/static when tree is stamped. |
+| `summarize.py` | Aggregates raw bench logs into `perf-summary.json`. |
+| `delta.py` | Compares `perf-summary.json` against baseline JSON; auto-ratchets locally when faster with zero warnings on full runs. |
+| `linux/capture-lab.sh` | Manual Linux lab collector (`perf stat`, `inferno` flamegraphs, `massif` + `dhat`, `strace`, `bpftrace`, probes, `cargo-mutants`). |
+| `linux/{audio,net}-probe.sh`, `macos/audio-probe.sh`, `windows/audio-probe.ps1` | Live audio sink latency and Spotify API network probes. |
+| `bench_perf.sh` | Standalone `/proc` RSS/PSS/CPU comparison vs Spotify Desktop. |
 
-| Metric Class | CI (`--mode ci`) | Linux Lab (`--mode lab`) |
+## CI and Linux lab thresholds
+
+Shared CI runners vary on wall-clock time, so CI uses wider warning and failure bands. The Linux lab enforces tighter hardware limits.
+
+| Metric | CI (`--mode ci`) | Linux lab (`--mode lab`) |
 | --- | --- | --- |
-| Build warnings, test failures, `ast-grep` findings, audio invariants | `0` (strict) | `0` (strict) |
-| `cargo audit` CVEs, `semgrep` findings, `ripwire` gating | `no_increase` | `no_increase` |
-| `iai-callgrind` instruction count (`Ir`) | `> +2%` | `> +2%` |
-| Per-frame / per-tick heap `alloc_count` & `alloc_bytes` | `> +5%` | `> +2%` |
-| Stripped release binary size (bytes) | `> +5%` | `> +2%` |
-| Loopback WS / HTTP / TTFD / Audio FFT / Criterion median latency | `> +35%` | `> +10%` |
-| PMU `cycles` (Lab only) | `n/a` | `> +15%` |
+| Build warnings, test failures, structural rule hits | `> 0` fail | `> 0` fail |
+| Dependency advisories, static scan hits | `> base` fail | `> base` fail |
+| Code structure delta (local only) | `> base` warn | `> base` warn |
+| Instruction count | `> +1.2%` warn / `> +2.0%` fail | `> +1.2%` warn / `> +2.0%` fail |
+| Per-frame and per-tick heap allocations | `> +3.0%` warn / `> +5.0%` fail | `> +2.0%` fail |
+| Stripped release binary size | `>= 30 MiB` or `>= +10 MiB` warn | `>= 30 MiB` or `>= +10 MiB` warn |
+| Benchmark median latency | `> +30%` and `>= 100 ns` warn / `> +75%` and `>= 500 ns` fail | `> +10%` fail |
+| Cold start time | `> +35%` and `>= 3 ms` warn / `> +100%` and `>= 10 ms` fail | `> +10%` fail |
+| CPU cycles | `> +30%` warn / `> +55%` fail | `> +15%` fail |
+| Private and working-set memory | `> +25%` and `>= 10 MB` warn / `> +75%` and `>= 30 MB` fail | `> +10%` fail |
+| CPU usage | `> +30%` and `>= 3%` warn / `> +100%` and `>= 10%` fail | `> +15%` fail |
+| Network wire and TCP bytes | `> +3%`/`+5%` warn / `> +10%`/`+25%` fail | `> +2%` / `> +10%` fail |
+| Audio and network latency | `> +30%` warn | `> +30%` warn |
 
----
+Extra workflows run license/advisory checks (`cargo-deny`) and undefined-behavior checks (`miri`) plus mutation testing (`cargo-mutants` with `nextest`).
 
-## 2. Linux Hardware PMU & Rootless eBPF Setup
+## Linux hardware counter setup
 
-By default, Linux sets `perf_event_paranoid = 2` (blocks HW `cycles`, `instructions`, `cache-misses`) and restricts `bpftrace` to root. Unlock both for a lab session:
+Linux blocks hardware CPU counters and rootless `bpftrace` by default. Unlock both for a lab session:
 
 ```bash
 sudo sysctl kernel.perf_event_paranoid=1 kernel.kptr_restrict=0
 sudo setcap cap_bpf,cap_perfmon,cap_sys_resource=ep /usr/bin/bpftrace
 ```
 
----
-
-## 3. Quick Commands & Manual Cheat-Sheet
+## Commands
 
 ```bash
-# Full local CI-parity pre-push gate (fmt + clippy + tests + bench compile + perf tests + security + delta)
-./perf/verify-commit.sh
+# Local verify (exact push pipeline minus perf; perf runs via lab-check --perf-only or --full --with-perf)
+./verify.sh
+lab-check --perf-only                          # run policy + perf + auto-ratchet delta gate
 
-# Install optional git pre-push hook
-./perf/install-hooks.sh
-
-# Perf harness (CI mode or full Lab mode)
+# Benchmark harness (CI or lab mode)
 ./perf/run-perf.sh --mode ci
 ./perf/run-perf.sh --mode ci --adopt
 ./perf/run-perf.sh --mode lab
 
-# Linux Bare-Metal Lab (PMU perf stat + inferno SVG flamegraph + massif + strace + bpftrace)
+# Linux lab run (includes massif + dhat heap profiles automatically)
 ./perf/linux/capture-lab.sh
-./perf/linux/capture-lab.sh --with-dhat
 
-# Live network floor (DNS/TCP/TLS/TTFB + kernel TCP RTT)
+# Live network and audio probes
 ./perf/linux/net-probe.sh
-
-# Cross-OS audio sink latency & quality probes
 ./perf/linux/audio-probe.sh
 pwsh -File perf/windows/audio-probe.ps1
 ./perf/macos/audio-probe.sh
 
-# Live /proc CPU & memory benchmark vs Spotify Desktop
+# Memory and CPU comparison vs Spotify Desktop
 ./perf/bench_perf.sh 60
 
-# Perf pipeline unit tests
+# Perf harness unit tests
 python3 -m unittest discover -s perf/tests -v
 ```

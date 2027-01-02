@@ -11,8 +11,8 @@ use std::time::SystemTime;
 use anyhow::{Context, Result};
 use image::DynamicImage;
 
-/// Disk cache TTL: temporary 7-day cache for cover art (Spotify Terms §IV.3.b).
-pub const COVER_TTL_SECS: u64 = 7 * 86400;
+/// Maximum on-disk size for `~/.config/sptune/covers/` before oldest files are pruned.
+pub const COVER_DISK_CAP_BYTES: u64 = 80 * 1024 * 1024;
 
 /// Detected terminal image protocol.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -196,7 +196,7 @@ fn load_cached_thumb_at(path: &std::path::Path) -> Option<PreparedThumb> {
     .and_then(|m| m.modified())
     .ok()
     .and_then(|t| SystemTime::now().duration_since(t).ok())
-    .is_some_and(|age| age.as_secs() < COVER_TTL_SECS);
+    .is_some_and(|age| age.as_secs() < crate::library_cache::cache_ttl_secs());
   if !fresh {
     return None;
   }
@@ -585,10 +585,86 @@ pub fn draw_halfblock(f: &mut ratatui::Frame, area: ratatui::layout::Rect, img: 
   }
 }
 
-/// Largest dimension fetched images are downscaled to before caching.
-/// 640px matches the biggest `album.images` entry and is plenty for a
-/// terminal box; keeps the disk cache small.
+/// Largest dimension fetched images are kept at before resizing.
+/// Covers <= 640px (Spotify's standard CDN size) are cached as raw CDN bytes with zero re-encoding.
 const COVER_MAX_PX: u32 = 640;
+const COVER_JPEG_QUALITY: u8 = 92;
+
+pub fn cache_dir() -> PathBuf {
+  dirs::home_dir()
+    .map(|h| h.join(".config").join("sptune").join("covers"))
+    .unwrap_or_default()
+}
+
+/// Encode an already-resized cover as compact JPEG for disk storage.
+fn encode_cached_cover(img: &DynamicImage) -> Option<Vec<u8>> {
+  let rgb = img.to_rgb8();
+  let mut buf = Vec::with_capacity(16 * 1024);
+  let mut enc = image::codecs::jpeg::JpegEncoder::new_with_quality(&mut buf, COVER_JPEG_QUALITY);
+  enc.encode_image(&rgb).ok()?;
+  Some(buf)
+}
+
+/// Evict expired cover files (> `cache_ttl_secs()`) and enforce `COVER_DISK_CAP_BYTES` LRU.
+pub fn prune_disk_cache() {
+  let dir = cache_dir();
+  if dir.as_os_str().is_empty() {
+    return;
+  }
+  prune_disk_cache_at(
+    &dir,
+    COVER_DISK_CAP_BYTES,
+    crate::library_cache::cache_ttl_secs(),
+  );
+}
+
+fn prune_disk_cache_at(dir: &std::path::Path, max_bytes: u64, ttl_secs: u64) {
+  let Ok(entries) = std::fs::read_dir(dir) else {
+    return;
+  };
+  let now = SystemTime::now();
+  let mut kept: Vec<(PathBuf, u64, SystemTime)> = Vec::new();
+  let mut total_bytes: u64 = 0;
+
+  for entry in entries.flatten() {
+    let path = entry.path();
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+      continue;
+    };
+    if !matches!(ext, "img" | "thumb" | "tmp") {
+      continue;
+    }
+    let Ok(meta) = entry.metadata() else {
+      continue;
+    };
+    if !meta.is_file() {
+      continue;
+    }
+    let mtime = meta.modified().unwrap_or(SystemTime::UNIX_EPOCH);
+    let age = now.duration_since(mtime).map(|d| d.as_secs()).unwrap_or(0);
+    if ext == "tmp" || age >= ttl_secs {
+      let _ = std::fs::remove_file(&path);
+      continue;
+    }
+    let len = meta.len();
+    total_bytes = total_bytes.saturating_add(len);
+    kept.push((path, len, mtime));
+  }
+
+  if total_bytes <= max_bytes {
+    return;
+  }
+  // Evict oldest modified files first until total size fits within cap.
+  kept.sort_by_key(|(_, _, mtime)| *mtime);
+  for (path, len, _) in kept {
+    if total_bytes <= max_bytes {
+      break;
+    }
+    if std::fs::remove_file(&path).is_ok() {
+      total_bytes = total_bytes.saturating_sub(len);
+    }
+  }
+}
 
 /// Pick the cover URL to fetch: the largest image available (Spotify serves
 /// 640/300/64 — take the 640; Soloist supplies one undimensioned cover).
@@ -617,6 +693,14 @@ pub fn now_playing(item: Option<&rspotify::model::PlayableItem>) -> Option<(Stri
   }
 }
 
+/// Delete all cached cover files under `~/.config/sptune/covers/`.
+pub fn clear_cache() {
+  let Some(dir) = dirs::home_dir().map(|h| h.join(".config").join("sptune").join("covers")) else {
+    return;
+  };
+  let _ = std::fs::remove_dir_all(dir);
+}
+
 /// Content-addressed cache file for a cover URL (raw downloaded bytes).
 pub fn cache_file(url: &str) -> PathBuf {
   let mut h = DefaultHasher::new();
@@ -638,7 +722,7 @@ pub fn load_cached(url: &str) -> Option<DynamicImage> {
     .and_then(|m| m.modified())
     .ok()
     .and_then(|t| SystemTime::now().duration_since(t).ok())
-    .is_some_and(|age| age.as_secs() < COVER_TTL_SECS);
+    .is_some_and(|age| age.as_secs() < crate::library_cache::cache_ttl_secs());
   if !fresh {
     return None;
   }
@@ -656,31 +740,44 @@ pub async fn fetch(url: &str) -> Result<DynamicImage> {
     .bytes()
     .await?;
   let owned = bytes.to_vec();
-  let for_disk = owned.clone();
   let cache_path = cache_file(url);
-  // Write raw CDN bytes to disk in the background so display never waits on disk I/O or re-encod...
+  let (img, raw_bytes_if_unresized) =
+    tokio::task::spawn_blocking(move || -> Result<(DynamicImage, Option<Vec<u8>>)> {
+      let img = image::load_from_memory(&owned)?;
+      if img.width() > COVER_MAX_PX || img.height() > COVER_MAX_PX {
+        let resized = img.resize(
+          COVER_MAX_PX,
+          COVER_MAX_PX,
+          image::imageops::FilterType::Lanczos3,
+        );
+        Ok((resized, None))
+      } else {
+        Ok((img, Some(owned)))
+      }
+    })
+    .await??;
+  let for_disk = if raw_bytes_if_unresized.is_none() {
+    Some(img.clone())
+  } else {
+    None
+  };
+  // Persist raw CDN bytes (when <= 640px) or high-quality resized JPEG in the background.
   tokio::spawn(async move {
     let _ = tokio::task::spawn_blocking(move || {
-      if let Some(parent) = cache_path.parent() {
-        let _ = std::fs::create_dir_all(parent);
+      let bytes =
+        raw_bytes_if_unresized.or_else(|| for_disk.as_ref().and_then(encode_cached_cover));
+      if let Some(encoded) = bytes {
+        if let Some(parent) = cache_path.parent() {
+          let _ = std::fs::create_dir_all(parent);
+        }
+        let tmp = cache_path.with_extension("tmp");
+        if std::fs::write(&tmp, &encoded).is_ok() {
+          let _ = std::fs::rename(&tmp, &cache_path);
+        }
       }
-      let _ = std::fs::write(cache_path, &for_disk);
     })
     .await;
   });
-  let img = tokio::task::spawn_blocking(move || -> Result<DynamicImage> {
-    let img = image::load_from_memory(&owned)?;
-    if img.width() > COVER_MAX_PX || img.height() > COVER_MAX_PX {
-      Ok(img.resize(
-        COVER_MAX_PX,
-        COVER_MAX_PX,
-        image::imageops::FilterType::Triangle,
-      ))
-    } else {
-      Ok(img)
-    }
-  })
-  .await??;
   Ok(img)
 }
 
@@ -896,5 +993,55 @@ mod tests {
     assert_eq!(loaded.halfblocks, thumb.halfblocks);
     assert_eq!(loaded.halfblocks_sm, thumb.halfblocks_sm);
     assert_eq!(loaded.kitty_b64, thumb.kitty_b64);
+  }
+
+  #[test]
+  #[cfg_attr(miri, ignore = "640x640 pure-Rust JPEG codec exceeds Miri timeout")]
+  fn encode_cached_cover_roundtrips_jpeg() {
+    let img = DynamicImage::new_rgb8(640, 640);
+    let encoded = encode_cached_cover(&img).expect("jpeg encode");
+    assert!(!encoded.is_empty());
+    assert!(encoded.len() < 640 * 640 * 3);
+    let decoded = image::load_from_memory(&encoded).expect("jpeg decode");
+    assert_eq!(decoded.width(), 640);
+    assert_eq!(decoded.height(), 640);
+  }
+
+  #[test]
+  fn cache_ttl_hours_updates_and_clamps_minimum() {
+    crate::library_cache::set_cache_ttl_hours(0);
+    assert_eq!(crate::library_cache::cache_ttl_secs(), 3600);
+    crate::library_cache::set_cache_ttl_hours(48);
+    assert_eq!(crate::library_cache::cache_ttl_secs(), 48 * 3600);
+    crate::library_cache::set_cache_ttl_hours(24);
+    assert_eq!(
+      crate::library_cache::cache_ttl_secs(),
+      crate::library_cache::DEFAULT_CACHE_TTL_SECS
+    );
+  }
+
+  #[test]
+  fn prune_disk_cache_enforces_lru_cap() {
+    let dir = std::env::current_dir()
+      .unwrap()
+      .join("target")
+      .join(format!("test_cover_prune_{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+
+    let a = dir.join("aaa.img");
+    let b = dir.join("bbb.img");
+    let stale_tmp = dir.join("partial.tmp");
+    std::fs::write(&a, vec![1u8; 200]).unwrap();
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    std::fs::write(&b, vec![2u8; 200]).unwrap();
+    std::fs::write(&stale_tmp, vec![3u8; 50]).unwrap();
+
+    prune_disk_cache_at(&dir, 250, 3600);
+    assert!(!stale_tmp.exists(), "partial .tmp must be removed");
+    assert!(!a.exists(), "oldest file must be evicted to fit cap");
+    assert!(b.exists(), "newest file must remain under cap");
+
+    let _ = std::fs::remove_dir_all(&dir);
   }
 }

@@ -64,7 +64,11 @@ const SCOPES: [&str; 13] = [
 ];
 
 /// get token automatically with local webserver (PKCE, no client secret)
-pub async fn get_token_auto(spotify: &mut AuthCodePkceSpotify, port: u16) -> Option<Token> {
+pub async fn get_token_auto(
+  spotify: &mut AuthCodePkceSpotify,
+  port: u16,
+  encrypt_secrets: bool,
+) -> Option<Token> {
   // A cached token without a refresh token is a poisoned leftover (older builds saved refresh re...
   let usable = |token: Token| {
     token
@@ -73,13 +77,7 @@ pub async fn get_token_auto(spotify: &mut AuthCodePkceSpotify, port: u16) -> Opt
       .is_some_and(|s| !s.is_empty())
       .then_some(token)
   };
-  if let Ok(Some(token)) = spotify.read_token_cache(false).await {
-    if let Some(token) = usable(token) {
-      return Some(token);
-    }
-  }
-
-  if let Ok(token) = Token::from_cache(spotify.get_config().cache_path.clone()) {
+  if let Ok(Some(token)) = sptune_core::vault::read_token_file(&spotify.get_config().cache_path) {
     if let Some(token) = usable(token) {
       return Some(token);
     }
@@ -103,14 +101,14 @@ pub async fn get_token_auto(spotify: &mut AuthCodePkceSpotify, port: u16) -> Opt
   match redirect_uri_web_server(port) {
     Ok(path) => {
       let full_url = format!("http://127.0.0.1:{}{}", port, path);
-      get_code_from_url(spotify, full_url).await
+      get_code_from_url(spotify, full_url, encrypt_secrets).await
     }
     Err(()) => {
       println!("Starting webserver failed. Continuing with manual authentication");
       println!("Enter the URL you were redirected to: ");
       let mut input = String::new();
       match io::stdin().read_line(&mut input) {
-        Ok(_) => get_code_from_url(spotify, input).await,
+        Ok(_) => get_code_from_url(spotify, input, encrypt_secrets).await,
         Err(_) => None,
       }
     }
@@ -136,21 +134,23 @@ fn open_url(url: &str) {
   let _ = url;
 }
 
-async fn get_code_from_url(spotify: &mut AuthCodePkceSpotify, url: String) -> Option<Token> {
+async fn get_code_from_url(
+  spotify: &mut AuthCodePkceSpotify,
+  url: String,
+  encrypt_secrets: bool,
+) -> Option<Token> {
   let code = spotify.parse_response_code(url.trim())?;
   if let Err(e) = spotify.request_token(code.as_str()).await {
     eprintln!("Failed to exchange code for token: {}", e);
     return None;
   }
-  #[cfg(unix)]
+  let token = spotify.get_token().lock().await.unwrap().clone()?;
+  if let Err(e) =
+    sptune_core::vault::write_token_file(&spotify.get_config().cache_path, &token, encrypt_secrets)
   {
-    use std::os::unix::fs::PermissionsExt;
-    let _ = std::fs::set_permissions(
-      &spotify.get_config().cache_path,
-      std::fs::Permissions::from_mode(0o600),
-    );
+    eprintln!("Failed to save token cache: {}", e);
   }
-  spotify.get_token().lock().await.unwrap().clone()
+  Some(token)
 }
 
 fn close_application(alt_screen: bool, enable_mouse: bool) -> Result<()> {
@@ -199,6 +199,7 @@ fn panic_hook(info: &PanicHookInfo<'_>) {
 }
 
 fn main() -> Result<()> {
+  sptune_core::vault::init_tls_provider();
   let rt = tokio::runtime::Builder::new_current_thread()
     .enable_all()
     .build()?;
@@ -248,6 +249,20 @@ of the app. Beware that this comes at a CPU cost!",
       Arg::new("setup-soloist")
         .long("setup-soloist")
         .help("Run the interactive Soloist headless-playback setup, then continue startup.")
+        .action(clap::ArgAction::SetTrue),
+    )
+    .arg(
+      Arg::new("encrypt-secrets")
+        .long("encrypt-secrets")
+        .conflicts_with("decrypt-secrets")
+        .help("Encrypt client.yml and token cache with OS keyring + XChaCha20-Poly1305, then exit.")
+        .action(clap::ArgAction::SetTrue),
+    )
+    .arg(
+      Arg::new("decrypt-secrets")
+        .long("decrypt-secrets")
+        .conflicts_with("encrypt-secrets")
+        .help("Decrypt client.yml and token cache back to 0600 plaintext storage, then exit.")
         .action(clap::ArgAction::SetTrue),
     )
     .arg(
@@ -355,7 +370,27 @@ of the app. Beware that this comes at a CPU cost!",
   if matches.subcommand_name() == Some("clean-cache") {
     crate::library_cache::LibraryCache::new().clear();
     crate::playlist_cache::PlaylistCache::new().clear();
+    crate::cover_art::clear_cache();
     println!("Cache cleared.");
+    return Ok(());
+  }
+
+  if matches.get_flag("encrypt-secrets") || matches.get_flag("decrypt-secrets") {
+    let enable_vault = matches.get_flag("encrypt-secrets");
+    let count = ClientConfig::new().set_vault_mode(enable_vault)?;
+    let msg = match (enable_vault, count) {
+      (true, 0) => "Vault already enabled for local credential files.",
+      (true, 1) => "Encrypted 1 credential file with OS keyring + XChaCha20-Poly1305.",
+      (true, _) => "Encrypted 2 credential files with OS keyring + XChaCha20-Poly1305.",
+      (false, 0) => "Local credential files are already plaintext.",
+      (false, 1) => {
+        "Decrypted 1 credential file to plaintext (0600 on Unix). Keyring entry kept for backups."
+      }
+      (false, _) => {
+        "Decrypted 2 credential files to plaintext (0600 on Unix). Keyring entry kept for backups."
+      }
+    };
+    println!("{msg}");
     return Ok(());
   }
 
@@ -381,51 +416,68 @@ of the app. Beware that this comes at a CPU cost!",
   }
 
   let mut client_config = ClientConfig::new();
-  client_config.load_config()?;
-  let config_paths = client_config.get_or_build_paths()?;
+  let (config_paths, spotify, token_expiry) = if is_mock {
+    let spotify = AuthCodePkceSpotify::with_config(
+      Credentials::new_pkce("mock"),
+      OAuth::default(),
+      rspotify::Config {
+        token_cached: false,
+        token_refreshing: false,
+        ..Default::default()
+      },
+    );
+    (None, spotify, SystemTime::now() + Duration::from_secs(3600))
+  } else {
+    client_config.load_config()?;
+    let config_paths = client_config.get_or_build_paths()?;
 
-  // Soloist setup: explicit flag on any OS, or first run on Linux (fresh config.yml).
-  if matches.get_flag("setup-soloist") || (!had_config_file && cfg!(target_os = "linux")) {
-    crate::soloist_setup::run_setup(&mut client_config, &mut user_config).await?;
-  }
-
-  // Start authorization with spotify
-  let oauth = OAuth {
-    redirect_uri: client_config.get_redirect_uri(),
-    scopes: SCOPES.iter().map(|s| s.to_string()).collect(),
-    ..Default::default()
-  };
-  // PKCE-only: no client secret (Spotify TOS forbids secrets in native apps).
-  let creds = Credentials::new_pkce(&client_config.client_id);
-  let config = rspotify::Config {
-    cache_path: config_paths.token_cache_path,
-    token_cached: true,
-    // rspotify's auto_reauth calls PKCE refetch_token, which drops refresh_token (0.16.1) and pois...
-    token_refreshing: false,
-    ..Default::default()
-  };
-  let mut spotify = AuthCodePkceSpotify::with_config(creds, oauth, config);
-
-  let config_port = client_config.get_port();
-  let (spotify, token_expiry) = match get_token_auto(&mut spotify, config_port).await {
-    Some(token) => get_spotify(token, &client_config),
-    None => {
-      println!("\nSpotify auth failed");
-      return Ok(());
+    // Soloist setup: explicit flag on any OS, or first run on Linux (fresh config.yml).
+    if matches.get_flag("setup-soloist") || (!had_config_file && cfg!(target_os = "linux")) {
+      crate::soloist_setup::run_setup(&mut client_config, &mut user_config).await?;
     }
+
+    // Start authorization with spotify
+    let oauth = OAuth {
+      redirect_uri: client_config.get_redirect_uri(),
+      scopes: SCOPES.iter().map(|s| s.to_string()).collect(),
+      ..Default::default()
+    };
+    // PKCE-only: no client secret (Spotify TOS forbids secrets in native apps).
+    let creds = Credentials::new_pkce(&client_config.client_id);
+    let config = rspotify::Config {
+      cache_path: config_paths.token_cache_path.clone(),
+      // Managed by `vault::write_token_file` so encrypted vaults never leak plaintext JSON.
+      token_cached: false,
+      // rspotify's auto_reauth calls PKCE refetch_token, which drops refresh_token (0.16.1) and poisons the cache.
+      token_refreshing: false,
+      ..Default::default()
+    };
+    let mut spotify = AuthCodePkceSpotify::with_config(creds, oauth, config);
+
+    let config_port = client_config.get_port();
+    let (spotify, token_expiry) =
+      match get_token_auto(&mut spotify, config_port, client_config.encrypt_secrets).await {
+        Some(token) => get_spotify(token, &client_config),
+        None => {
+          println!("\nSpotify auth failed");
+          return Ok(());
+        }
+      };
+    (Some(config_paths), spotify, token_expiry)
   };
 
   let (sync_io_tx, sync_io_rx) = std::sync::mpsc::channel::<IoEvent>();
 
   let mut restored_theme_index = None;
+  let config_cache_ttl_hours = user_config.behavior.cache_ttl_hours.max(1);
   let mut saved_state = if is_mock { None } else { SavedState::load() };
   if let Some(saved) = saved_state.as_ref() {
     if let Some(b) = saved.behavior.clone() {
       user_config.behavior = b;
+      user_config.behavior.cache_ttl_hours = config_cache_ttl_hours;
       user_config.behavior.playback_poll_secs =
         user_config.behavior.playback_poll_secs.clamp(1, 30);
       user_config.behavior.volume_increment = user_config.behavior.volume_increment.clamp(1, 25);
-      user_config.terminal.enable_mouse = user_config.behavior.enable_mouse;
     }
     if let Some(s) = saved.spotify.clone() {
       user_config.spotify = s;
@@ -446,6 +498,8 @@ of the app. Beware that this comes at a CPU cost!",
       user_config.apply_truecolor_downgrade();
     }
   }
+
+  sptune_core::library_cache::set_cache_ttl_hours(user_config.behavior.cache_ttl_hours);
 
   let app = Arc::new(Mutex::new(App::new(
     sync_io_tx.clone(),
@@ -534,14 +588,18 @@ of the app. Beware that this comes at a CPU cost!",
     mock::populate_mock_app(&mut app_guard);
   }
   app_guard.clamp_library_selection();
+  app_guard.processes_suspended = app_guard.user_config.spotify.suspend_children;
   let should_auto_launch = app_guard.user_config.spotify.auto_launch;
   let spotify_cfg = app_guard.user_config.spotify.clone();
   let soloist_cfg = app_guard.user_config.soloist.clone();
   drop(app_guard);
-  if should_auto_launch {
+  if !is_mock {
+    std::thread::spawn(crate::cover_art::prune_disk_cache);
+  }
+  if !is_mock && should_auto_launch {
     let _ = crate::platform::spotify::launch_if_not_running(&spotify_cfg);
   }
-  if soloist_cfg.enabled {
+  if !is_mock && soloist_cfg.enabled {
     let api_key = std::env::var("SOLOIST_API_KEY")
       .ok()
       .filter(|k| !k.trim().is_empty())
@@ -549,8 +607,8 @@ of the app. Beware that this comes at a CPU cost!",
     match api_key {
       Some(key) => {
         let app_dir: PathBuf = config_paths
-          .config_file_path
-          .parent()
+          .as_ref()
+          .and_then(|p| p.config_file_path.parent())
           .map(|p| p.to_path_buf())
           .or_else(|| dirs::config_dir().map(|d| d.join("sptune")))
           .unwrap_or_else(|| PathBuf::from(".").join("sptune"));
@@ -560,7 +618,14 @@ of the app. Beware that this comes at a CPU cost!",
             soloist_data_dir,
             soloist_cfg.device_name.clone(),
           ),
-          Err(e) => eprintln!("soloist: {}", e),
+          Err(e) => {
+            let mut msg = format!("soloist: {e}");
+            if let Some(tail) = crate::platform::soloist::read_log_tail(&soloist_data_dir, 40) {
+              msg.push_str(&format!("\n\nsoloist.log:\n{tail}"));
+            }
+            eprintln!("{msg}");
+            crate::platform::soloist::record_error(msg);
+          }
         }
       }
       None => eprintln!(
@@ -583,16 +648,17 @@ of the app. Beware that this comes at a CPU cost!",
       let sweeper_app = Arc::clone(&app);
       std::thread::spawn(move || loop {
         std::thread::sleep(Duration::from_secs(4));
-        let (auto_suspend, trim, mem_limit, manual_suspended) = {
+        let (auto_suspend, suspend_paused, trim, mem_limit, manual_suspended) = {
           let guard = sweeper_app.blocking_lock();
           (
             guard.user_config.spotify.suspend_children,
+            guard.suspend_paused,
             guard.user_config.spotify.trim_working_set,
             guard.user_config.spotify.memory_limit_mb,
             guard.processes_suspended,
           )
         };
-        let suspend = auto_suspend || manual_suspended;
+        let suspend = (auto_suspend && !suspend_paused) || manual_suspended;
         if !(suspend || trim || mem_limit != 0) {
           continue;
         }
@@ -604,9 +670,9 @@ of the app. Beware that this comes at a CPU cost!",
           {
             let kids = crate::platform::linux::descendants_of(root);
             if kids.is_empty() {
-              crate::platform::linux::apply_memory_limits_pids(&[root]);
+              crate::platform::linux::apply_memory_limits_pids(&[root], mem_limit);
             } else {
-              crate::platform::linux::apply_memory_limits(&kids);
+              crate::platform::linux::apply_memory_limits(&kids, mem_limit);
             }
           }
         }
@@ -617,13 +683,17 @@ of the app. Beware that this comes at a CPU cost!",
       let mut network = Network::new(spotify, client_config, &app);
       start_tokio(sync_io_rx, &mut network);
     });
-    crate::platform::media_watch::spawn_media_watcher(sync_io_tx.clone());
+    if !is_mock {
+      crate::platform::media_watch::spawn_media_watcher(sync_io_tx.clone());
+    }
     crate::platform::tray_ipc::spawn(Arc::clone(&cloned_app));
     crate::platform::tray::spawn_tray(sync_io_tx.clone(), Arc::clone(&cloned_app));
-    if SystemTime::now() >= token_expiry {
-      let _ = sync_io_tx.send(IoEvent::RefreshAuthentication);
+    if !is_mock {
+      if SystemTime::now() >= token_expiry {
+        let _ = sync_io_tx.send(IoEvent::RefreshAuthentication);
+      }
+      let _ = sync_io_tx.send(IoEvent::GetCurrentPlayback);
     }
-    let _ = sync_io_tx.send(IoEvent::GetCurrentPlayback);
     if let Some(saved) = saved_state {
       if saved.volume.is_some()
         || saved.shuffle.is_some()
@@ -704,7 +774,7 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
   if user_config.terminal.alt_screen {
     execute!(stdout, EnterAlternateScreen)?;
   }
-  if user_config.terminal.enable_mouse {
+  if user_config.behavior.enable_mouse {
     execute!(stdout, EnableMouseCapture)?;
   }
   execute!(stdout, EnableFocusChange)?;
@@ -874,6 +944,10 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
     }
     if quit {
       break;
+    }
+    if let Some(err) = crate::platform::soloist::take_last_error() {
+      app.handle_error(anyhow!("{}", err));
+      needs_redraw = true;
     }
     if !needs_redraw || !terminal_focused {
       drop(app);
@@ -1048,13 +1122,23 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
   if crate::platform::window::was_hidden() {
     crate::platform::window::restore_from_tray();
   }
-  // Leave Spotify running on exit; resume any helper processes sptune suspended.
-  if let Some(root) = crate::platform::spotify::find_root_pid() {
-    crate::platform::spotify::resume_processes(root);
-  }
-  let keep_soloist = app.lock().await.user_config.soloist.keep_running;
-  if !keep_soloist {
-    crate::platform::soloist::kill_spawned();
+  let (auto_launch, keep_soloist, mock_mode) = {
+    let guard = app.lock().await;
+    (
+      guard.user_config.spotify.auto_launch,
+      guard.user_config.soloist.keep_running,
+      guard.mock_mode,
+    )
+  };
+  if !mock_mode {
+    if auto_launch {
+      crate::platform::spotify::kill_all();
+    } else if let Some(root) = crate::platform::spotify::find_root_pid() {
+      crate::platform::spotify::resume_processes(root);
+    }
+    if !keep_soloist {
+      crate::platform::soloist::kill_spawned();
+    }
   }
 
   {
@@ -1079,7 +1163,7 @@ async fn start_ui(user_config: UserConfig, app: &Arc<Mutex<App>>) -> Result<()> 
 
   close_application(
     user_config.terminal.alt_screen,
-    user_config.terminal.enable_mouse,
+    user_config.behavior.enable_mouse,
   )?;
 
   Ok(())

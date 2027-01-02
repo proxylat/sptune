@@ -4,7 +4,7 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>sptune Documentation</title>
-<link rel="stylesheet" href="style.css?v=3" />
+<link rel="stylesheet" href="style.css?v=4" />
 <link rel="preconnect" href="https://fonts.googleapis.com" />
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link rel="preload" as="style" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400&display=swap" />
@@ -31,7 +31,6 @@
     </button>
 
     <div class="header-controls">
-      <button type="button" id="theme-btn" class="util-btn" aria-label="Switch theme">Theme: Dark</button>
     </div>
   </div>
 </header>
@@ -77,7 +76,7 @@
   <section class="doc-page" id="page-overview">
     <header class="article-header">
       <h1 id="overview">Overview</h1>
-      <p class="article-lede">A Spotify terminal UI and scriptable CLI for Linux and Windows. Built on the official Spotify Web API with PKCE, local disk caches, OS media watchers, Headless Soloist WebSockets, and desktop client tuning.</p>
+      <p class="article-lede">A fast, low-CPU Spotify terminal UI and CLI for Linux and Windows. Controls any active Spotify Connect player using the official Web API.</p>
     </header>
 
     <h2 id="surfaces">Four capabilities in one binary</h2>
@@ -108,41 +107,35 @@
 
     <h2 id="design-goals">Design goals</h2>
     <ul>
-      <li><strong>Official Spotify Web API only:</strong> Unlike clients that use unofficial protocols or bundle <code>librespot</code>, <code>sptune</code> uses only documented Spotify Web API endpoints with OAuth 2.0 PKCE (no client secret), avoiding account-ban risk.</li>
-      <li><strong>Zero-FPS idle and sub-millisecond rendering:</strong> When paused and idle, <code>sptune</code> stops redrawing completely. While playing, the playbar redraws once per second when the visible second changes. Viewport-only table building and direct <code>Frame::buffer_mut()</code> writes render a 2,000-track playlist in ~0.78 ms.</li>
-      <li><strong>Minimal API traffic &amp; piggybacked sync:</strong> 7-day disk caches (<code>library_cache.json</code> and <code>playlists_v3/</code>) paint playlists, user profile, and saved libraries on frame 1. Every 15s while focused (0 calls when unfocused; instant on focus regain with 15s cooldown), a single <code>GET /v1/me/playlists?limit=50</code> request piggybacks two jobs at once: refreshing the sidebar list AND acting as a 50-playlist batch <code>snapshot_id</code> probe, eliminating separate per-playlist <code>GET /v1/playlists/{id}?fields=snapshot_id</code> roundtrips.</li>
-      <li><strong>Zero-token state updates:</strong> Linux MPRIS (<code>zbus</code>), Windows GSMTC (<code>win-gsmtc</code>), and local Soloist WebSockets push track and state changes without spending Web API rate-limit tokens.</li>
+      <li><strong>Official Spotify Web API only:</strong> <code>sptune</code> uses documented Spotify Web API endpoints with OAuth 2.0 PKCE (no client secret, no <code>librespot</code>, and no unofficial partner APIs).</li>
+      <li><strong>Low-CPU &amp; zero-FPS idle:</strong> Stops redrawing when paused and idle; redraws the playbar once per second while playing; suspends ticks and visualizer capture to ~0% CPU when unfocused (<code>FocusLost</code>/<code>FocusGained</code>). Viewport-only table building and direct <code>Frame::buffer_mut()</code> writes render a 2,000-track playlist in ~0.78 ms.</li>
+      <li><strong>Minimal API traffic &amp; piggybacked sync:</strong> Disk caches (<code>library_cache.json</code>, <code>playlists_v3/</code>, and <code>covers/</code> with an 80 MB LRU cap) default to a 24-hour TTL (configurable via <code>behavior.cache_ttl_hours</code>) and paint on frame 1. While focused, a 15-second <code>GET /v1/me/playlists?limit=50</code> request refreshes the sidebar and checks <code>snapshot_id</code> across 50 playlists at once (0 calls when unfocused; instant on focus regain with a 15s cooldown). Interactive playback controls run on a priority lane ahead of background syncs.</li>
+      <li><strong>Zero-token state updates:</strong> Linux MPRIS (<code>zbus</code>), Windows GSMTC (<code>win-gsmtc</code>), and Soloist local WebSockets push track and playback updates without spending Web API rate-limit tokens.</li>
     </ul>
 
-    <h2 id="architecture">Architecture</h2>
-    <p>Runtime data flow across the UI thread, Network runtime, OS media watcher, and process sweeper:</p>
+    <h2 id="architecture">How it works</h2>
+    <p>One binary splits work across the UI loop, background network requests, OS media watchers, and optional desktop-client controls:</p>
 
     <div class="code-block">
       <div class="code-bar">
-        <span class="code-title">sptune runtime pipeline specification</span>
+        <span class="code-title">Runtime flow</span>
         <button type="button" class="copy-btn">Copy</button>
       </div>
       <div class="tab-pane active">
-        <pre>  MAIN THREAD: UI Event &amp; Render Loop (src/main.rs ──► src/tui/*)
+        <pre>  UI &amp; RENDER LOOP
   ┌─────────────────────────────────────────────────────────────────────────┐
-  │ 1. Input wait (unlocked): events.next() + try_next() batch drain        │
-  │    • Key dup filter + mouse drag/motion coalescer (src/event/events.rs) │
-  │ 2. State lock: app.lock().await ──► handlers::handle_app / handle_mouse │
-  │    • Idle throttle: redraw ONLY on input, ui_dirty, resize, or 1s flip  │
-  │ 3. Render pipeline (Cassowary-free integer splits + direct Buffer draw):│
-  │    draw_main_layout ──► LOGO_TEXT (LazyLock) + sidebar (thread_local!)  │
-  │    ──► draw_song_table (O(N) filter + viewport slice [offset..+viewport])│
-  │    ──► draw_table_window (direct Buffer::set_stringn) + draw_playbar    │
+  │ 1. Waits for keyboard and mouse input in batches                        │
+  │ 2. Updates app state and redraws only on input, resize, or 1s timer     │
+  │ 3. Draws only the visible rows of each playlist or track table          │
   └───────────────────────────────────┬─────────────────────────────────────┘
-                                      │ mpsc::channel&lt;IoEvent&gt; + Arc&lt;Mutex&lt;App&gt;&gt;
+                                      │
           ┌───────────────────────────┼───────────────────────────┐
           ▼                           ▼                           ▼
-  NETWORK THREAD              OS MEDIA &amp; SOLOIST WS       PROCESS SWEEPER (4s)
-  (src/backend.rs)            (media_watch / soloist_ws)  (src/platform/*)
-  • rspotify PKCE client      • Linux zbus MPRIS          • Custom Chromium flags
-  • Owned token refresh       • Windows win-gsmtc         • Suspend idle children
-  • LibraryCache (7d JSON)    • Soloist local WebSocket   • Trim working set RAM
-  • PlaylistCache (30 LRU)      (replaces 5s API poll)    • Linux cgroup v2 cap</pre>
+  NETWORK WORKER              OS MEDIA &amp; SOLOIST          DESKTOP CONTROLS (4s)
+  • Spotify Web API (PKCE)    • Linux MPRIS               • Optional launch flags
+  • Token refresh             • Windows media controls    • Suspends idle helpers
+  • 24h local disk cache      • Soloist local WebSocket   • Trims working set RAM
+  • 30-playlist LRU cache       (replaces 5s API poll)    • Linux cgroup memory cap</pre>
       </div>
     </div>
 
@@ -150,9 +143,8 @@
     <div class="table-scroll">
       <table>
         <tr><th>Capability</th><th>Implementation</th></tr>
-        <tr><td>Authentication</td><td>OAuth 2.0 Authorization Code with PKCE via local callback server (<code>http://127.0.0.1:8888/callback</code>). Owned token refresh with <code>refresh_token</code> carry-over and poisoned-cache auto-recovery</td></tr>
-        <tr><td>Playlist playback accuracy</td><td>Context playback uses <code>Offset::Uri</code> (<code>IoEvent::StartPlaybackAt</code>) rather than numeric indices, guaranteeing the exact song plays regardless of client-side sorting or unavailable tracks</td></tr>
-        <tr><td>Caching &amp; reconciliation</td><td><code>LibraryCache</code> (playlists, user profile, liked songs, albums, shows) and shared <code>PlaylistCache</code> (<code>playlists_v3/</code>, 30-playlist LRU, 7-day TTL). A piggybacked 15s <code>GET /v1/me/playlists?limit=50</code> sync doubles as a 50-playlist batch <code>snapshot_id</code> probe to live-reconcile external edits (tail appends and full replacements); bypassable with <code>--no-cache</code></td></tr>
+        <tr><td>Authentication &amp; transport</td><td>OAuth 2.0 Authorization Code with PKCE via local callback server (<code>http://127.0.0.1:8888/callback</code>), owned token refresh with <code>refresh_token</code> carry-over, hybrid post-quantum TLS (<code>X25519MLKEM768</code> via <code>rustls</code> + <code>aws-lc-rs</code>, 256-bit AEAD suites only), and opt-in at-rest encryption (<code>XChaCha20-Poly1305</code> + OS keyring; migrate anytime with <code>--encrypt-secrets</code> / <code>--decrypt-secrets</code>)</td></tr>
+        <tr><td>Caching &amp; reconciliation</td><td><code>LibraryCache</code> (playlists, user profile, liked songs, albums, shows) and shared <code>PlaylistCache</code> (<code>playlists_v3/</code>, 30-playlist LRU, configurable TTL defaulting to 24h via <code>behavior.cache_ttl_hours</code>). A piggybacked 15s <code>GET /v1/me/playlists?limit=50</code> sync doubles as a 50-playlist batch <code>snapshot_id</code> probe to live-reconcile external edits (tail appends and full replacements); bypassable with <code>--no-cache</code></td></tr>
         <tr><td>Mouse &amp; keyboard parity</td><td>Single-click rows, headers (sort by Title/Artist/Album/Date Added/Length), draggable playbar scrubber, draggable scrollbars, draggable sidebar/library dividers, plus full vim-style remappable keys</td></tr>
         <tr><td>"For You" hub</td><td>Curated Made For You hub supporting user-added custom playlists via the Ctrl+V paste box</td></tr>
         <tr><td>Synced lyrics &amp; Music View</td><td>Press <kbd>Tab</kbd> (or click the playbar track title) to open the full-screen time-synced lyrics and track details view</td></tr>
@@ -183,8 +175,8 @@
         <tr><th>Component</th><th>Requirement</th></tr>
         <tr><td><strong>Spotify account</strong></td><td><strong>Spotify Premium</strong> is required. The official Spotify Web API does not allow playback control (<code>play</code>, <code>pause</code>, <code>seek</code>, <code>transfer</code>) on free-tier accounts.</td></tr>
         <tr><td><strong>Active playback device</strong></td><td>The Spotify Web API controls playback remotely and does not stream audio itself. You need one active Spotify Connect device: <strong>Soloist</strong> (headless Linux), the official <strong>Spotify desktop app</strong>, <a href="https://github.com/Spotifyd/spotifyd">spotifyd</a>, the web player, or Spotify on mobile.</td></tr>
-        <tr><td><strong>Operating system</strong></td><td><strong>Linux</strong> (full TUI, CLI, MPRIS watcher, Soloist headless child, cgroup v2 memory cap) and <strong>Windows 10/11</strong> (full TUI, CLI, GSMTC watcher, Win32 process suspend &amp; working-set trim). <strong>macOS is not officially supported (untested, no OS integrations).</strong></td></tr>
-        <tr><td><strong>Rust toolchain</strong></td><td>Stable Rust (edition 2021) via <a href="https://www.rust-lang.org/tools/install">rustup</a>, plus <code>pkg-config</code> and OpenSSL development headers (<code>libssl-dev</code>) on Linux when building from source.</td></tr>
+        <tr><td><strong>Operating system</strong></td><td><strong>Linux</strong> (full TUI, CLI, MPRIS watcher, Soloist headless child, cgroup v2 memory cap) and <strong>Windows 10/11</strong> (full TUI, CLI, GSMTC watcher, Win32 process suspend &amp; working-set trim).</td></tr>
+        <tr><td><strong>Rust toolchain</strong></td><td>Stable Rust (edition 2021) via <a href="https://www.rust-lang.org/tools/install">rustup</a>. Uses <code>rustls</code> + <code>aws-lc-rs</code> (hybrid PQC TLS, no OpenSSL headers needed).</td></tr>
       </table>
     </div>
 
@@ -194,24 +186,34 @@
         <tr><th>Feature</th><th>Platform</th><th>Underlying Mechanism</th></tr>
         <tr><td><strong>OS Media Event Watcher</strong></td><td>Linux &amp; Windows</td><td>Linux: D-Bus <code>org.mpris.MediaPlayer2.spotify</code> via <code>zbus</code> (tokio runtime, zero background threads).<br />Windows: Global System Media Transport Controls via <code>win-gsmtc</code>. Wakes playbar on external track changes without spending API tokens.</td></tr>
         <tr><td><strong>Headless Soloist Playback</strong></td><td>Linux (x86_64 / ARM64 / Raspberry Pi)</td><td>Spawns <code>soloist</code> with an isolated data directory (<code>~/.config/sptune/soloist</code>) and connects to its local WebSocket (<code>ws.port</code>) via <code>tokio-tungstenite</code> for real-time state push.</td></tr>
-        <tr><td><strong>Desktop Memory Limit</strong></td><td>Linux (cgroup v2)</td><td>Applies <code>memory.high</code> / <code>memory.max</code> limits (default <code>150 MB</code> when enabled) across Spotify's process tree via <code>/sys/fs/cgroup</code>.</td></tr>
-        <tr><td><strong>Child Process Suspend &amp; Trim</strong></td><td>Linux &amp; Windows</td><td>Sweeps Spotify helper processes every 4s to suspend non-essential renderers/utilities and trim working-set memory while preserving audio playback.</td></tr>
+        <tr><td><strong>Desktop Memory Limit</strong></td><td>Linux (cgroup v2)</td><td>Applies <code>memory.high</code> / <code>memory.max</code> limits (disabled by default: <code>0</code>; toggling on in Settings sets <code>150 MB</code>) across Spotify's process tree via <code>/sys/fs/cgroup</code>.</td></tr>
+        <tr><td><strong>Child Process Suspend &amp; Trim</strong></td><td>Linux &amp; Windows</td><td>Sweeps Spotify helper processes every 4s: terminates <code>--type=renderer</code> helpers first, suspends remaining non-network children (excluding <code>NetworkService</code>), and trims working-set memory while audio keeps playing.</td></tr>
       </table>
     </div>
 
     <div class="note-box">
-      <p><span class="note-label">No librespot</span><code>sptune</code> uses the official Spotify Web API only — no <code>librespot</code> or unofficial internal Spotify partner APIs.</p>
+      <p><span class="note-label">No librespot</span><code>sptune</code> uses the official Spotify Web API only (no <code>librespot</code> and no unofficial Spotify partner APIs).</p>
     </div>
 
     <h2 id="limitations">Limitations and constraints</h2>
     <div class="details-list">
       <details class="spec-item">
         <summary>
+          <span>Spotify only, for now</span>
+          <span class="spec-marker"></span>
+        </summary>
+        <div class="spec-body">
+          <code>sptune</code> supports Spotify only (no other music services), for now, but we plan to extend to other services in the future.
+        </div>
+      </details>
+
+      <details class="spec-item">
+        <summary>
           <span>Spotify Premium account required</span>
           <span class="spec-marker"></span>
         </summary>
         <div class="spec-body">
-          <code>sptune</code> requires a <strong>Spotify Premium</strong> account. Spotify's official Web API restricts playback control endpoints (<code>play</code>, <code>pause</code>, <code>seek</code>, <code>transfer</code>, queue) and Soloist access to Premium accounts only — free-tier accounts cannot control playback.
+          <code>sptune</code> requires a <strong>Spotify Premium</strong> account. Spotify's official Web API restricts playback control endpoints (<code>play</code>, <code>pause</code>, <code>seek</code>, <code>transfer</code>, queue) and Soloist access to Premium accounts only; free-tier accounts cannot control playback.
         </div>
       </details>
 
@@ -261,25 +263,16 @@
       </div>
 
       <div class="tab-pane active">
-        <pre><span class="comment"># 1. Install OpenSSL headers, pkg-config, and clipboard support</span>
-<span class="cmd">sudo apt update</span> &amp;&amp; <span class="cmd">sudo apt install</span> -y libssl-dev pkg-config
-
-<span class="comment"># 2. Install directly from GitHub (or clone and build with --path .)</span>
+        <pre><span class="comment"># 1. Install directly from GitHub (or clone and build with --path .)</span>
 <span class="cmd">cargo install</span> --git https://github.com/proxylat/sptune
 <span class="comment"># or: git clone https://github.com/proxylat/sptune.git &amp;&amp; cd sptune &amp;&amp; cargo install --path .</span>
 
-<span class="comment"># 3. Launch (first run walks through Soloist &amp; Spotify PKCE auth)</span>
+<span class="comment"># 2. Launch (first run walks through Soloist &amp; Spotify PKCE auth)</span>
 <span class="cmd">sptune</span></pre>
       </div>
 
       <div class="tab-pane">
-        <pre><span class="comment"># Arch Linux</span>
-<span class="cmd">sudo pacman -S</span> --needed base-devel openssl pkgconf
-
-<span class="comment"># Fedora</span>
-<span class="cmd">sudo dnf install</span> -y openssl-devel pkgconf-pkg-config
-
-<span class="comment"># Build &amp; install</span>
+        <pre><span class="comment"># Build &amp; install (uses pure-Rust rustls, no OpenSSL headers required)</span>
 <span class="cmd">cargo install</span> --git https://github.com/proxylat/sptune</pre>
       </div>
 
@@ -319,16 +312,15 @@
     </div>
 
     <h2 id="first-run">3. First run &amp; device selection</h2>
-    <p>Once authenticated, <code>sptune</code> opens the main layout. Press <kbd>d</kbd> (or click the device name in the playbar) to pick an active Spotify Connect playback device, or press <kbd>?</kbd> (or click <code>⚙️</code> in the top-right header) to open the live Settings &amp; Shortcuts overlay.</p>
+    <p>Once authenticated, <code>sptune</code> opens the main layout. Press <kbd>d</kbd> (or click the device name in the playbar) to pick an active Spotify Connect playback device, or press <kbd>?</kbd> (or click the Settings <svg class="doc-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.5"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4"/></svg> icon in the top-right header) to open the live Settings &amp; Shortcuts overlay.</p>
 
     <h2 id="troubleshooting">Troubleshooting</h2>
     <div class="table-scroll">
       <table>
         <tr><th>Symptom</th><th>Resolution</th></tr>
-        <tr><td>Compile error mentioning <code>openssl</code></td><td>Install <code>libssl-dev</code> and <code>pkg-config</code> (Debian/Ubuntu) or <code>openssl-devel</code> (Fedora), then re-run <code>cargo install --path .</code></td></tr>
         <tr><td>"INVALID_CLIENT: Invalid redirect URI"</td><td>Ensure <code>http://127.0.0.1:8888/callback</code> (exact port and <code>/callback</code> path, using <code>127.0.0.1</code> rather than <code>localhost</code>) is saved in your Spotify Developer Dashboard</td></tr>
         <tr><td>Browser does not open on Windows</td><td>Copy the printed authorization URL and paste it directly into your browser's address bar (do not run it in <code>cmd.exe</code>, which splits on <code>&amp;</code>)</td></tr>
-        <tr><td>Stale or corrupted library/playlist cache</td><td>Run <code>sptune clean-cache</code> from the shell, press the Clear Cache row in the <code>⚙️</code> Settings menu, or launch with <code>sptune --no-cache</code></td></tr>
+        <tr><td>Stale or corrupted library/playlist cache</td><td>Run <code>sptune clean-cache</code> from the shell, press the Clear Cache row in the Settings (<kbd>?</kbd>) menu, or launch with <code>sptune --no-cache</code></td></tr>
       </table>
     </div>
 
@@ -354,14 +346,14 @@
     </header>
 
     <h2 id="mouse-controls">Mouse interactions &amp; gestures</h2>
-    <p>Every panel in <code>sptune</code> is clickable and draggable with the mouse (and can be toggled off anytime in <code>⚙️</code> Settings or <code>config.yml</code>):</p>
+    <p>Every panel in <code>sptune</code> is clickable and draggable with the mouse (and can be toggled off anytime in Settings (<kbd>?</kbd>) or <code>config.yml</code>):</p>
     <div class="table-scroll">
       <table>
         <tr><th>Surface</th><th>Mouse Action</th></tr>
         <tr><td><strong>Song / Album / Episode Tables</strong></td><td>Click any row to select and play immediately. Click column headers (<code>Title</code>, <code>Artist</code>, <code>Album</code>, <code>Date Added</code>, <code>Length</code>) to sort ascending/descending. Click <code>+</code> / <code>✓</code> to add to a playlist, or <code>✕</code> to remove from a playlist.</td></tr>
         <tr><td><strong>In-Playlist Search Box</strong></td><td>Click the <code>│ Search playlist │</code> box embedded in the playlist border title (or press <kbd>Ctrl+f</kbd>) to filter tracks in real time; click <code>✕</code> inside the box to clear.</td></tr>
-        <tr><td><strong>Playbar &amp; Scrubber</strong></td><td>Click or drag anywhere along the progress bar to seek. Click transport buttons (<code>⏮</code>, <code>▶/⏸</code>, <code>⏭</code>, <code>🔀</code>, <code>🔁</code>, <code>♥</code>), drag the volume bar, click the track title to toggle Music View (synced lyrics), or click the <code>Processes</code> pill to suspend/resume Spotify helpers.</td></tr>
-        <tr><td><strong>Resizable &amp; Collapsible Sidebar</strong></td><td>Drag the vertical sidebar border to resize width, or drag the horizontal separator between <code>Library</code> and <code>Playlists</code> to adjust height. Press <kbd>Ctrl</kbd>+<kbd>p</kbd> on a playlist to pin/unpin it to the top (prefixed with <code>* </code>, persisted in <code>state.json</code>). Click <code>≡</code> on the Library header (or press <kbd>\</kbd>) to collapse the sidebar into compact numbered mode. Click <code>♻</code> on Library or Playlists to force an API refresh.</td></tr>
+        <tr><td><strong>Playbar &amp; Scrubber</strong></td><td>Click or drag anywhere along the progress bar to seek. Click transport buttons (<svg class="doc-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3v10M12 3L6 8l6 5z"/></svg> prev, <svg class="doc-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 3l8 5-8 5z"/></svg>/<svg class="doc-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M5 3v10M11 3v10"/></svg> play/pause, <svg class="doc-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M12 3v10M4 3l6 5-6 5z"/></svg> next, <svg class="doc-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M2 5h3l6 6h3M2 11h3l6-6h3"/></svg> shuffle, <svg class="doc-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M12 4H5a3 3 0 0 0-3 3v1M4 12h7a3 3 0 0 0 3-3V8"/></svg> repeat, like), drag the volume bar, click the track title to toggle Music View (synced lyrics), or click the <code>Processes</code> pill to suspend/resume Spotify helpers.</td></tr>
+        <tr><td><strong>Resizable &amp; Collapsible Sidebar</strong></td><td>Drag the vertical sidebar border to resize width, or drag the horizontal separator between <code>Library</code> and <code>Playlists</code> to adjust height. Press <kbd>Ctrl</kbd>+<kbd>p</kbd> on a playlist to pin/unpin it to the top (prefixed with <code>* </code>, persisted in <code>state.json</code>). Click the collapse button on the Library header (or press <kbd>\</kbd>) to collapse the sidebar into compact numbered mode. Click the refresh <svg class="doc-icon" viewBox="0 0 16 16" aria-hidden="true"><path d="M13 8a5 5 0 1 1-1.5-3.5M13 2v3h-3"/></svg> icon on <code>Playlists</code> to refresh available playlists (<code>RefreshPlaylists</code>); click it on <code>Library</code> to refresh user profile, saved tracks, and saved albums (<code>RefreshUser</code>, <code>RefreshSavedTracks</code>, <code>RefreshSavedAlbums</code>). <code>keybindings.refresh</code> has no default key.</td></tr>
         <tr><td><strong>Scrollbars</strong></td><td>Website-style scrollbars appear automatically on overflow in tables, playlists, and the settings menu; click or drag the thumb to scroll.</td></tr>
       </table>
     </div>
@@ -373,20 +365,24 @@
 
     <h2 id="lyrics-view">Music View (Synced Lyrics &amp; Track Credits)</h2>
     <p>Press <kbd>Tab</kbd> (or click the <code>[ ]</code> toggle) to open the full-screen <strong>Music View</strong>:</p>
+    <div class="note-box note-tos">
+      <p><span class="note-label">ToS Note</span>Synced lyrics (LRCLIB) and external track metadata lookups are optional third-party requests (disabled by default). Enable them at your own discretion.</p>
+    </div>
     <ul>
       <li><strong>Time-synced LRC lyrics:</strong> Auto-scrolls and highlights the active lyric line in sync with playback progress.</li>
       <li><strong>Track Details panel (click to copy link):</strong> Album cover image on top (click the cover to jump to the Artist page; rendered with Kitty graphics or halfblock fallback), with track metadata, album release date, duration, and credits below. <strong>Click anywhere inside the Track Details box</strong> to copy the current track's Spotify link to your clipboard (the title flashes <code>Track Details — Copied link!</code>).</li>
     </ul>
 
-    <h2 id="settings-menu">Live Gear Settings Menu (<kbd>?</kbd> / <code>⚙️</code>)</h2>
-    <p>Press <kbd>?</kbd> or click <code>⚙️</code> in the top-right header to open the Settings &amp; Shortcuts overlay. All toggles apply immediately and persist to <code>~/.config/sptune/state.json</code> on exit:</p>
+    <h2 id="settings-menu">Live Gear Settings Menu (<kbd>?</kbd>)</h2>
+    <p>Press <kbd>?</kbd> or click the Settings <svg class="doc-icon" viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="2.5"/><path d="M8 1.5v2M8 12.5v2M1.5 8h2M12.5 8h2M3.4 3.4l1.4 1.4M11.2 11.2l1.4 1.4M12.6 3.4l-1.4 1.4M4.8 11.2l-1.4 1.4"/></svg> icon in the top-right header to open the Settings &amp; Shortcuts overlay. All toggles apply immediately and persist to <code>~/.config/sptune/state.json</code> on exit:</p>
     <div class="table-scroll">
       <table>
         <tr><th>Category</th><th>Live Toggles</th></tr>
-        <tr><td><strong>Library Sections (1–6)</strong></td><td>Show or hide individual Library entries: <code>For you</code>, <code>Recently Played</code>, <code>Liked Songs</code>, <code>Albums</code>, <code>Artists</code>, <code>Podcasts</code></td></tr>
-        <tr><td><strong>Panels &amp; Columns</strong></td><td>Toggle <code>Library</code> panel, <code>Playlists</code> panel, <code>Album</code> column, <code>Artist</code> column, <code>Length</code> column, <code>Date Added</code> column, <code>Add to playlist (+)</code> column, <code>Remove from playlist (✕)</code> column, and max column display length</td></tr>
-        <tr><td><strong>Appearance &amp; Input</strong></td><td>Cycle theme presets (<code>Green</code> / <code>Dracula</code> / <code>Default</code>), pure <code>Black background</code> override, <code>Mouse interactions</code>, <code>Hover animations</code>, and <code>Seek by typing</code></td></tr>
-        <tr><td><strong>API, Cache &amp; Desktop</strong></td><td>Cycle active playback poll interval (<code>1s</code> / <code>2s</code> / <code>5s</code> / <code>10s</code> / <code>15s</code> / <code>30s</code>), toggle <code>Developer Request Log</code> split view (live token-bucket telemetry), clear disk cache, and configure Spotify desktop auto-launch, Chromium flags, child suspension, working-set trim, and memory cap</td></tr>
+        <tr><td><strong>Appearance &amp; Theme</strong></td><td>Cycle theme presets (<code>Custom</code> &rarr; <code>Green</code> &rarr; <code>Dracula</code> &rarr; <code>Terracotta</code>), pure <code>Black background</code> override</td></tr>
+        <tr><td><strong>Layout &amp; Columns</strong></td><td>Toggle <code>Library</code> panel, <code>Playlists</code> panel, <code>Album</code> column, <code>Artist</code> column, <code>Length</code> column, <code>Date Added</code> column, <code>Add to playlist (+)</code> column, <code>Remove from playlist (✕)</code> column, and max column display length</td></tr>
+        <tr><td><strong>Playback &amp; Audio</strong></td><td>Cycle <code>Volume step</code> (<code>1</code> / <code>2</code> / <code>5</code> / <code>10</code>), active playback poll interval (<code>1s</code> / <code>2s</code> / <code>5s</code> / <code>10s</code> / <code>15s</code> / <code>30s</code>), <code>Pause when unfocused</code>, <code>Synced lyrics (LRCLIB)</code>, <code>External metadata (MB/Last.fm)</code>, and <code>Experimental: Song covers</code></td></tr>
+        <tr><td><strong>Soloist, Controls &amp; Tools</strong></td><td><code>Soloist headless audio</code>, <code>Keep Soloist running on exit</code>, <code>Desktop notifications</code>, <code>Mouse interactions</code>, <code>Hover animations</code>, <code>Seek by typing</code>, <code>Developer Request Log</code> split view, <code>Shortcuts &rarr;</code>, and <code>Clear cache</code></td></tr>
+        <tr><td><strong>Spotify Desktop</strong></td><td><code>Auto-launch</code>, <code>Chromium flags</code>, <code>Suspend/Resume Process</code>, working-set trim, and Linux cgroup v2 memory cap (<code>150 MiB</code> default when enabled)</td></tr>
       </table>
     </div>
 
@@ -434,7 +430,7 @@
         <tr><th>Key</th><th>Config Key</th><th>Action</th></tr>
         <tr><td><kbd>Space</kbd></td><td><code>toggle_playback</code></td><td>Pause / resume current playback</td></tr>
         <tr><td><kbd>n</kbd> / <kbd>p</kbd></td><td><code>next_track</code> / <code>previous_track</code></td><td>Skip to next / previous track</td></tr>
-        <tr><td><kbd>&lt;</kbd> / <kbd>&gt;</kbd></td><td><code>seek_backwards</code> / <code>seek_forwards</code></td><td>Seek backwards / forwards by <code>seek_milliseconds</code> (default 1000 ms)</td></tr>
+        <tr><td><kbd>&lt;</kbd> / <kbd>&gt;</kbd></td><td><code>seek_backwards</code> / <code>seek_forwards</code></td><td>Seek backwards / forwards by <code>seek_milliseconds</code> (default 10000 ms / 10 s)</td></tr>
         <tr><td><kbd>-</kbd> / <kbd>+</kbd></td><td><code>decrease_volume</code> / <code>increase_volume</code></td><td>Decrease / increase volume by <code>volume_increment</code> (default 10%)</td></tr>
         <tr><td><kbd>Ctrl+s</kbd></td><td><code>shuffle</code></td><td>Toggle shuffle mode</td></tr>
         <tr><td><kbd>Ctrl+r</kbd></td><td><code>repeat</code></td><td>Cycle repeat mode (<code>Off</code> &rarr; <code>Context</code> &rarr; <code>Track</code>)</td></tr>
@@ -466,7 +462,10 @@
         <tr><td><kbd>o</kbd></td><td><code>jump_to_context</code></td><td>Jump to active play context</td></tr>
         <tr><td><kbd>c</kbd> / <kbd>C</kbd></td><td><code>copy_song_url</code> / <code>copy_album_url</code></td><td>Copy current song/episode URL or album/show URL to system clipboard</td></tr>
         <tr><td><kbd>y</kbd></td><td><code>copy_error</code></td><td>Copy last API error message to clipboard</td></tr>
-        <tr><td><kbd>S</kbd></td><td><em>Made For You</em></td><td>Save currently highlighted algorithmic playlist to your library</td></tr>
+        <tr><td><kbd>S</kbd></td><td><em>Playlist / Episode</em></td><td>Play random song in a playlist, or toggle episode date sort in a show</td></tr>
+        <tr><td><kbd>Ctrl+p</kbd></td><td><em>Playlists</em></td><td>Pin or unpin the selected playlist in the sidebar</td></tr>
+        <tr><td><kbd>a</kbd> / <kbd>e</kbd> / <kbd>w</kbd></td><td><code>add_to_playlist</code> / <em>Artist</em> / <em>Search</em></td><td>Add track to playlist (<code>a</code>), play all on artist view (<code>e</code>), or follow/save in search (<code>w</code>)</td></tr>
+        <tr><td><kbd>Ctrl+b/n/p/f</kbd></td><td><em>Panel nav</em></td><td>Move across panels when not filtering (note: <code>keybindings.refresh</code>, <code>clear_cache</code>, and <code>remove_from_playlist</code> have no defaults)</td></tr>
       </table>
     </div>
 
@@ -533,7 +532,12 @@
         <tr><td><code>-t, --tick-rate &lt;MS&gt;</code></td><td>Set UI tick rate in milliseconds (must be <code>&lt; 1000</code>; default <code>250</code>)</td></tr>
         <tr><td><code>-c, --config &lt;PATH&gt;</code></td><td>Use a custom configuration file path instead of <code>~/.config/sptune/config.yml</code></td></tr>
         <tr><td><code>--setup-soloist</code></td><td>Run the interactive Soloist headless-playback setup wizard, then continue startup</td></tr>
+        <tr><td><code>--encrypt-secrets</code></td><td>Encrypt <code>client.yml</code> and <code>.spotify_token_cache.json</code> with OS keyring + <code>XChaCha20-Poly1305</code>, then exit</td></tr>
+        <tr><td><code>--decrypt-secrets</code></td><td>Decrypt <code>client.yml</code> and <code>.spotify_token_cache.json</code> back to <code>0600</code> plaintext storage, then exit</td></tr>
         <tr><td><code>--no-cache</code></td><td>Run the session without reading or writing on-disk library and playlist caches</td></tr>
+        <tr><td><code>--mock</code></td><td>Launch offline showcase mode with placeholder playlists, tracks, and covers (skips auth, Soloist, and network)</td></tr>
+        <tr><td><code>--window</code></td><td>Launch in a dedicated terminal window for independent minimize-to-tray</td></tr>
+        <tr><td><code>--mini-popup</code></td><td>Open the native Linux GTK3 mini-player popover</td></tr>
         <tr><td><code>--completions &lt;SHELL&gt;</code></td><td>Print shell completions for <code>bash</code>, <code>zsh</code>, <code>fish</code>, <code>power-shell</code>, or <code>elvish</code> and exit</td></tr>
       </table>
     </div>
@@ -553,6 +557,7 @@
         <tr><td><code>--shuffle</code> / <code>--repeat</code></td><td>Toggle shuffle mode or cycle repeat state</td></tr>
         <tr><td><code>--transfer &lt;DEVICE&gt;</code></td><td>Transfer active playback to <code>DEVICE</code></td></tr>
         <tr><td><code>--share-track</code> / <code>--share-album</code></td><td>Print the Spotify share URL for the current track or album</td></tr>
+        <tr><td><code>--xfce</code></td><td>Output XFCE genmon XML status format</td></tr>
       </table>
     </div>
 
@@ -620,28 +625,37 @@
       <table>
         <tr><th>File</th><th>Purpose</th></tr>
         <tr><td><code>config.yml</code></td><td>User-editable configuration: <code>behavior:</code>, <code>keybindings:</code>, <code>theme:</code>, <code>terminal:</code>, <code>platform:</code>, <code>spotify:</code>, and <code>soloist:</code></td></tr>
-        <tr><td><code>client.yml</code></td><td>Spotify PKCE <code>client_id</code>, callback <code>port</code> (default <code>8888</code>), and optional <code>soloist_api_key</code></td></tr>
-        <tr><td><code>.spotify_token_cache.json</code></td><td>Cached OAuth 2.0 PKCE access &amp; refresh token (auto-refreshed with <code>refresh_token</code> carry-over)</td></tr>
+        <tr><td><code>client.yml</code></td><td>Spotify PKCE <code>client_id</code>, callback <code>port</code> (default <code>8888</code>), and optional <code>soloist_api_key</code> (optionally encrypted at rest with <code>XChaCha20-Poly1305</code> + OS keyring; toggle with <code>--encrypt-secrets</code> / <code>--decrypt-secrets</code>)</td></tr>
+        <tr><td><code>.spotify_token_cache.json</code></td><td>Cached OAuth 2.0 PKCE access &amp; refresh token (auto-refreshed with <code>refresh_token</code> carry-over; encrypted alongside <code>client.yml</code> when vault mode is enabled)</td></tr>
         <tr><td><code>state.json</code></td><td>Single-save session snapshot written on clean exit (gear-menu toggles, sidebar dimensions, last page/sort/track, custom "For You" playlists)</td></tr>
-        <tr><td><code>library_cache.json</code> / <code>playlists_v3/</code></td><td>7-day metadata caches for library lists, user profile, and up to 30 LRU playlists</td></tr>
+        <tr><td><code>library_cache.json</code> / <code>playlists_v3/</code></td><td>Metadata caches for library lists, user profile, and up to 30 LRU playlists (default 24h TTL; configurable via <code>behavior.cache_ttl_hours</code>)</td></tr>
         <tr><td><code>chromium_flags.yml</code></td><td>Optional custom Chromium startup flags override for the official Spotify desktop app</td></tr>
         <tr><td><code>sptune.log</code></td><td>Timestamped runtime error &amp; warning log (auto-rotated to <code>sptune.log.old</code> at 1 MiB)</td></tr>
       </table>
     </div>
     <h2 id="cli-backup">Backup, Tray Popover &amp; Dedicated Window</h2>
     <ul>
-      <li><strong>Backup CLI:</strong> Export all playlists and Liked Songs to CSV (and optionally JSON) with <code>sptune backup --dir ./sptune-backup --json</code>.</li>
+      <li><strong>Backup CLI:</strong> Export your own playlists and Liked Songs to CSV (and optionally JSON) with <code>sptune backup --dir ./sptune-backup --json</code>.</li>
       <li><strong>Tray Popover &amp; Window Mode:</strong> Native Linux <code>StatusNotifierItem</code> tray icon with a pre-warmed GTK3 mini-player (<code>sptune --mini-popup</code>) and <code>sptune --window</code> to launch in a dedicated terminal window for independent minimize-to-tray (<kbd>_</kbd> or <code>[_]</code>).</li>
     </ul>
+    <div class="note-box note-tos">
+      <p><span class="note-label">ToS Note</span>Spotify's Developer Terms restrict bulk data transfer and only allow exporting a user's own personal data and metadata of their own playlists. Use <code>sptune backup</code> strictly for personal archival of your own library, at your own discretion.</p>
+    </div>
 
     <h2 id="cfg-behavior"><code>behavior:</code> <span class="cfg-badge">config.yml</span></h2>
     <div class="table-scroll">
       <table>
         <tr><th>Field</th><th>Default</th><th>Description</th></tr>
-        <tr><td><code>seek_milliseconds:</code></td><td><code>1000</code></td><td>Step size (ms) for <kbd>&lt;</kbd> and <kbd>&gt;</kbd> seek keys</td></tr>
-        <tr><td><code>volume_increment:</code></td><td><code>10</code></td><td>Volume percentage step (<code>1..100</code>) for <kbd>-</kbd> and <kbd>+</kbd></td></tr>
+        <tr><td><code>seek_milliseconds:</code></td><td><code>10000</code></td><td>Step size (ms) for <kbd>&lt;</kbd> and <kbd>&gt;</kbd> seek keys</td></tr>
+        <tr><td><code>volume_increment:</code></td><td><code>10</code></td><td>Volume percentage step for <kbd>-</kbd> and <kbd>+</kbd> (YAML range <code>0..100</code>; restored <code>state.json</code> clamped <code>1..25</code>; Settings cycle <code>1/2/5/10</code>)</td></tr>
         <tr><td><code>tick_rate_milliseconds:</code></td><td><code>250</code></td><td>Event loop tick interval in ms (must be <code>&lt; 1000</code>)</td></tr>
         <tr><td><code>playback_poll_secs:</code></td><td><code>5</code></td><td>Web API playback poll interval in seconds while playing (clamped <code>1..30</code>; suspended when Soloist WebSocket is active)</td></tr>
+        <tr><td><code>cache_ttl_hours:</code></td><td><code>24</code></td><td>Disk cache TTL in hours for library, playlists, and cover art (minimum <code>1</code>; e.g. <code>48</code>, <code>168</code>)</td></tr>
+        <tr><td><code>pause_on_unfocus:</code></td><td><code>true</code></td><td>Pause UI ticks and visualizer capture when the terminal loses focus</td></tr>
+        <tr><td><code>enable_lyrics:</code></td><td><code>false</code></td><td>Enable synced LRC lyrics lookups (LRCLIB) in Music View</td></tr>
+        <tr><td><code>enable_external_metadata:</code></td><td><code>false</code></td><td>Enable optional MusicBrainz / Last.fm Now Playing metadata enrichment</td></tr>
+        <tr><td><code>experimental_playlist_covers:</code></td><td><code>false</code></td><td>Enable experimental song/playlist cover art rendering</td></tr>
+        <tr><td><code>player_event_hook:</code></td><td><code>null</code></td><td>Optional command executed on playback state changes</td></tr>
         <tr><td><code>lastfm_api_key:</code></td><td><code>null</code></td><td>Optional Last.fm API key to enrich Now Playing metadata alongside zero-config MusicBrainz lookups</td></tr>
         <tr><td><code>enable_mouse:</code></td><td><code>true</code></td><td>Enable mouse clicks, wheel scrolling, hover highlights, and drag gestures</td></tr>
         <tr><td><code>enable_animations:</code></td><td><code>true</code></td><td>Enable hover row highlights and interactive sidebar resize handles</td></tr>
@@ -682,13 +696,12 @@
     </div>
 
     <h2 id="cfg-terminal"><code>terminal:</code> &amp; <code>platform:</code> <span class="cfg-badge">config.yml</span></h2>
-    <p>Top-level <code>terminal:</code> settings apply globally; optional <code>platform.windows:</code> and <code>platform.linux:</code> blocks override any <code>terminal:</code> field per OS.</p>
+    <p>Top-level <code>terminal:</code> settings apply globally; optional <code>platform.windows:</code>, <code>platform.linux:</code>, and <code>platform.macos:</code> blocks override any <code>terminal:</code> field per OS.</p>
     <div class="table-scroll">
       <table>
         <tr><th>Field</th><th>Default</th><th>Description</th></tr>
-        <tr><td><code>enable_mouse:</code></td><td><code>true</code></td><td>Enable terminal mouse capture</td></tr>
         <tr><td><code>progress_seek:</code></td><td><code>true</code></td><td>Allow clicking and dragging the playbar scrubber to seek</td></tr>
-        <tr><td><code>unicode_borders:</code></td><td><code>true</code> (Linux) / <code>false</code> (Win)</td><td>Use rounded Unicode box borders instead of plain ASCII borders</td></tr>
+        <tr><td><code>unicode_borders:</code></td><td><code>true</code> (<code>false</code> only in legacy Win conhost)</td><td>Use rounded Unicode box borders instead of plain ASCII borders (enabled in Windows Terminal when <code>WT_SESSION</code> or <code>TERM_PROGRAM</code> is set)</td></tr>
         <tr><td><code>truecolor:</code></td><td><code>true</code></td><td>Use 24-bit RGB colors (when <code>false</code>, RGB colors automatically downgrade to nearest 16-color ANSI)</td></tr>
         <tr><td><code>alt_screen:</code></td><td><code>true</code></td><td>Enter alternate terminal screen buffer on startup</td></tr>
         <tr><td><code>mouse_y_offset:</code></td><td><code>0</code></td><td>Vertical row offset calibration for mouse hit-testing</td></tr>
@@ -719,7 +732,6 @@
   <span class="key">playback_poll_secs:</span> 5
   <span class="key">enable_mouse:</span> true
   <span class="key">enable_animations:</span> true
-  <span class="key">restore_settings:</span> true
   <span class="key">show_artist_column:</span> true
   <span class="key">show_album_column:</span> true
   <span class="key">show_date_added_column:</span> true
@@ -741,7 +753,7 @@
   <span class="key">use_chromium_flags:</span> true
   <span class="key">suspend_children:</span> true
   <span class="key">trim_working_set:</span> true
-  <span class="key">memory_limit_mb:</span> 150</pre>
+  <span class="key">memory_limit_mb:</span> 0</pre>
       </div>
     </div>
 
@@ -769,7 +781,7 @@
     <h2 id="soloist-overview">How Soloist works with <code>sptune</code></h2>
     <p><strong>Soloist</strong> is Spotify's official headless Connect client for Linux (<code>x86_64</code> and <code>aarch64</code> / Raspberry Pi). Unlike unofficial streaming daemons, Soloist is published by Spotify and pairs with a personal Developer API key:</p>
     <ul>
-      <li><strong>Isolated child lifecycle:</strong> When <code>soloist.enabled: true</code>, <code>sptune</code> spawns <code>soloist --device-name &lt;name&gt; --api-key &lt;key&gt;</code> using an isolated data directory (<code>~/.config/sptune/soloist</code>) so it never conflicts with a standalone Soloist instance.</li>
+      <li><strong>Isolated child lifecycle:</strong> When <code>soloist.enabled: true</code>, <code>sptune</code> spawns <code>soloist -D &lt;data_dir&gt; -w 127.0.0.1:0 --device-name &lt;name&gt; --api-key &lt;key&gt;</code> using an isolated data directory (<code>~/.config/sptune/soloist</code>) so it never conflicts with a standalone Soloist instance.</li>
       <li><strong>Automatic playback transfer:</strong> After the first render and whenever Soloist logs in over its local WebSocket, <code>sptune</code> automatically dispatches <code>TransferPlaybackToDeviceName</code> and targets Soloist on playback.</li>
       <li><strong>Optional keep-alive on exit:</strong> Toggle <em>Keep Soloist running on exit</em> in the <kbd>?</kbd> Settings menu (<code>soloist.keep_running</code>) so music can keep playing in the background after quitting <code>sptune</code> without spawning duplicate instances on restart.</li>
       <li><strong>One-time Zeroconf pairing (Linux):</strong> On a fresh <code>~/.config/sptune/soloist</code> directory, ensure mDNS is running (<code>sudo systemctl enable --now avahi-daemon</code>), launch <code>sptune</code>, and select your Soloist device once in the official Spotify desktop or mobile Connect picker on the same LAN. After that one-time pairing, Soloist persists its session and logs in automatically on every future run. Diagnostics are written to <code>~/.config/sptune/soloist/soloist.log</code>.</li>
@@ -792,17 +804,17 @@
         <tr><th>Step</th><th>Details</th></tr>
         <tr><td><strong>1. Generate your API key</strong></td><td>Visit <a href="https://developer.spotify.com/dashboard/soloist">developer.spotify.com/dashboard/soloist</a> (requires Spotify Premium) to generate your personal Soloist API key. Set it via <code>SOLOIST_API_KEY</code> in your environment or <code>soloist_api_key:</code> in <code>~/.config/sptune/client.yml</code>.</td></tr>
         <tr><td><strong>2. Install Soloist binary</strong></td><td>Let <code>sptune --setup-soloist</code> download the official archive for your CPU architecture, or download it from <a href="https://developer.spotify.com/documentation/soloist/reference/downloads-and-updates">Spotify Soloist Downloads</a> (do not redistribute) and place <code>soloist</code> on your <code>PATH</code>. <strong>Note: official Soloist builds expire after 90 days.</strong></td></tr>
-        <tr><td><strong>3. One-time LAN pairing</strong></td><td>On first launch, open the official Spotify <strong>desktop or mobile app</strong> on the same local network, open the <strong>Devices</strong> picker, and select <code>sptune</code> once — after that it stays paired and playback transfer works automatically. The web player cannot pair it because browsers cannot discover LAN devices.</td></tr>
+        <tr><td><strong>3. One-time LAN pairing</strong></td><td>On first launch, open the official Spotify <strong>desktop or mobile app</strong> on the same local network, open the <strong>Devices</strong> picker, and select <code>sptune</code> once. After that it stays paired and playback transfer works automatically. The web player cannot pair it because browsers cannot discover LAN devices.</td></tr>
       </table>
     </div>
 
     <p>If Soloist is enabled without a key or binary, <code>sptune</code> prints a hint and continues normally.</p>
 
-    <h2 id="soloist-ws">Local WebSocket state &amp; control stream (<code>soloist_ws.rs</code>)</h2>
-    <p><code>sptune</code> connects to Soloist's local WebSocket server (discovered via <code>~/.config/sptune/soloist/ws.port</code>):</p>
+    <h2 id="soloist-ws">Local WebSocket state and control</h2>
+    <p><code>sptune</code> connects to Soloist over a local WebSocket discovered from <code>~/.config/sptune/soloist/ws.port</code>:</p>
     <ul>
-      <li><strong>Zero-poll real-time updates &amp; local commands:</strong> Track metadata, playback position, play/pause state, volume, shuffle, and repeat are pushed over the local socket into <code>CurrentPlaybackContext</code>, and interactive playback commands are sent over the same low-latency connection.</li>
-      <li><strong>Automatic fallback:</strong> While Soloist is the active device, the 5-second Web API playback poll is suspended (<code>soloist_live = true</code>), saving API quota. If you transfer playback to another device or Soloist exits, <code>sptune</code> seamlessly resumes Web API polling.</li>
+      <li>Track details, position, play/pause state, volume, shuffle, and repeat arrive over the local socket. Playback commands travel back on the same connection.</li>
+      <li>While Soloist is the active device, <code>sptune</code> pauses the 5-second Web API poll to save quota. Switching to another device or closing Soloist turns polling back on automatically.</li>
     </ul>
 
     <h2 id="soloist-config"><code>soloist:</code> <span class="cfg-badge">config.yml</span></h2>
@@ -811,7 +823,7 @@
         <tr><th>Field</th><th>Default</th><th>Description</th></tr>
         <tr><td><code>enabled:</code></td><td><code>false</code></td><td>Spawn and manage the headless <code>soloist</code> process on startup</td></tr>
         <tr><td><code>device_name:</code></td><td><code>"sptune"</code></td><td>Spotify Connect device name advertised by Soloist and targeted for auto-transfer</td></tr>
-        <tr><td><code>binary_path:</code></td><td><code>""</code></td><td>Optional explicit path to the <code>soloist</code> executable (when empty, searched in <code>~/.config/sptune/soloist/</code> and <code>PATH</code>)</td></tr>
+        <tr><td><code>binary_path:</code></td><td><code>""</code></td><td>Optional explicit path to the <code>soloist</code> executable (when empty, searched on <code>PATH</code> plus macOS <code>/opt/homebrew/bin</code> and <code>/usr/local/bin</code>; <code>--setup-soloist</code> installs to <code>~/.local/bin</code> or <code>~/.config/sptune/bin</code>)</td></tr>
         <tr><td><code>keep_running:</code></td><td><code>false</code></td><td>Keep the spawned <code>soloist</code> process running in the background after <code>sptune</code> exits</td></tr>
       </table>
     </div>
@@ -837,29 +849,33 @@
       <p class="article-lede">Tame the official Spotify desktop Electron app with lean Chromium flags, child-process suspension, working-set memory trimming, and Linux cgroup v2 caps.</p>
     </header>
 
-    <h2 id="desktop-overview">Why optimize the desktop client?</h2>
-    <p>If you use the official Spotify desktop client as your local audio output device while gaming or running heavy workloads, its stock Electron/Chromium process tree can consume hundreds of MB of RAM and background GPU/renderer CPU cycles, even when minimized. <code>sptune</code> includes built-in OS controls (<code>src/platform/</code>) to strip the desktop client down to a minimal audio engine.</p>
+    <h2 id="desktop-overview">Why trim the desktop client</h2>
+    <p>When Spotify Desktop plays audio in the background during games or heavy work, its Electron and Chromium processes can use hundreds of MB of RAM and steady CPU even while minimized. <code>sptune</code> can apply optional OS controls to keep it closer to a bare audio player.</p>
 
-    <div class="note-box">
-      <p><span class="note-label">Note</span>The best optimization is still using another active device like a phone or Soloist, which consumes much less than an Electron app running directly on the system you are using.</p>
+    <div class="note-box note-tos">
+      <p><span class="note-label">ToS Note</span>Desktop Optimization features are optional (all disabled by default) and operate locally via OS process and launch flags. Modifying or suspending the official Spotify desktop client may fall in a gray area under Spotify's Terms of Service; enable these toggles at your own discretion.</p>
+    </div>
+
+    <div class="note-box note-tip">
+      <p><span class="note-label">Tip</span>The best optimization is still using another active device like a phone or Soloist, which consumes much less than an Electron app running directly on the system you are using.</p>
     </div>
 
     <h2 id="desktop-settings">Live controls in <code>sptune</code> Settings</h2>
-    <p>You can toggle every desktop optimization live from the <code>⚙️</code> Settings menu (or <kbd>?</kbd>) without editing <code>config.yml</code>:</p>
+    <p>You can toggle every desktop optimization live from the Settings (<kbd>?</kbd>) menu without editing <code>config.yml</code>:</p>
     <div class="table-scroll">
       <table>
         <tr><th>Setting</th><th>What It Does</th></tr>
-        <tr><td><strong>Spotify auto-launch</strong></td><td>Starts the official Spotify desktop client automatically when <code>sptune</code> opens</td></tr>
+        <tr><td><strong>Spotify auto-launch</strong></td><td>Starts the official Spotify desktop client when <code>sptune</code> opens and exits Spotify when <code>sptune</code> closes</td></tr>
         <tr><td><strong>Use Chromium flags</strong></td><td>Launches Spotify with the lean flag preset (or your <code>~/.config/sptune/chromium_flags.yml</code> override)</td></tr>
-        <tr><td><strong>Suspend children</strong></td><td>Suspends idle Chromium renderer/helper processes on the 4-second sweeper while keeping audio playing</td></tr>
+        <tr><td><strong>Suspend children</strong></td><td>Kills <code>--type=renderer</code> helpers first, then suspends remaining non-network helper processes on the 4-second sweeper while keeping audio playing</td></tr>
         <tr><td><strong>Trim working set</strong></td><td>Periodically reclaims idle resident memory pages from Spotify's process tree</td></tr>
-        <tr><td><strong>Memory limit (MB)</strong></td><td>Sets the Linux cgroup v2 memory cap across Spotify PIDs (default <code>150 MB</code>; <code>0</code> disables)</td></tr>
-        <tr><td><strong>Playbar <code>Processes</code> pill</strong></td><td>Click the <code>Processes</code> indicator in the playbar to suspend or resume Spotify helper processes immediately</td></tr>
+        <tr><td><strong>Memory limit (MB)</strong></td><td>Sets the Linux cgroup v2 memory cap across Spotify PIDs (default <code>0</code>, disabled; toggling on sets <code>150 MB</code>)</td></tr>
+        <tr><td><strong>Playbar <code>Processes</code> pill</strong></td><td>Click the <code>Processes</code> indicator in the playbar to suspend or resume Spotify helper processes for the current session without changing your saved <code>suspend_children</code> setting</td></tr>
       </table>
     </div>
 
-    <h2 id="desktop-flags">Lean Chromium startup flags (<code>chromium_flags.rs</code>)</h2>
-    <p>When <code>spotify.auto_launch: true</code> and <code>spotify.use_chromium_flags: true</code> are enabled, <code>sptune</code> launches Spotify with a curated flag preset that disables background networking, GPU compositing overhead, disk caches, and telemetry. You can override the preset by creating <code>~/.config/sptune/chromium_flags.yml</code> (see <code>chromium_flags.yml.example</code> in the repo root):</p>
+    <h2 id="desktop-flags">Lean Chromium startup flags</h2>
+    <p>With <code>spotify.auto_launch: true</code> and <code>spotify.use_chromium_flags: true</code>, <code>sptune</code> starts Spotify with a built-in preset of 72 flags. To customize the list, create <code>~/.config/sptune/chromium_flags.yml</code> (see <code>chromium_flags.yml.example</code> for the full set):</p>
     <div class="code-block">
       <div class="code-bar">
         <span class="code-title">~/.config/sptune/chromium_flags.yml (custom override example)</span>
@@ -870,8 +886,8 @@
   - <span class="str">"--disable-gpu"</span>
   - <span class="str">"--disable-software-rasterizer"</span>
   - <span class="str">"--disable-background-networking"</span>
-  - <span class="str">"--disk-cache-size=1"</span>
-  - <span class="str">"--media-cache-size=1"</span></pre>
+  - <span class="str">"--disk-cache-size=0"</span>
+  - <span class="str">"--media-cache-size=0"</span></pre>
       </div>
     </div>
 
@@ -880,9 +896,9 @@
     <div class="table-scroll">
       <table>
         <tr><th>Mechanism</th><th>Platform</th><th>Behavior</th></tr>
-        <tr><td><strong>Child Process Suspension (<code>suspend_children</code>)</strong></td><td>Linux &amp; Windows</td><td>Suspends non-audio Chromium child/renderer processes (<code>SIGSTOP</code> / <code>NtSuspendProcess</code>), tracking PIDs in an in-memory registry so each helper is suspended once and resumed cleanly when toggled. The playbar <code>Suspend/Resume Processes</code> pill is hidden by default; enable it from the <code>⚙️</code> Settings menu.</td></tr>
+        <tr><td><strong>Child Process Suspension (<code>suspend_children</code>)</strong></td><td>Linux &amp; Windows</td><td>Kills <code>--type=renderer</code> helpers first, then suspends non-essential Chromium child processes (<code>SIGSTOP</code> / <code>NtSuspendProcess</code>) while always excluding <code>network.mojom.NetworkService</code>. Tracks suspended PIDs in an in-memory registry so each helper is suspended once and resumed cleanly when toggled. The playbar <code>Suspend/Resume Processes</code> pill is hidden by default; enable it from the Settings (<kbd>?</kbd>) menu.</td></tr>
         <tr><td><strong>Working-Set Trim (<code>trim_working_set</code>)</strong></td><td>Linux &amp; Windows</td><td>Reclaims idle resident memory pages from Spotify's process tree (<code>EmptyWorkingSet</code> on Windows, <code>process_madvise</code> / page reclaim on Linux).</td></tr>
-        <tr><td><strong>cgroup v2 Memory Limit (<code>memory_limit_mb</code>)</strong></td><td>Linux</td><td>Places all Spotify PIDs into a dedicated user cgroup with <code>memory_limit_mb</code> (default <code>150 MB</code>), preventing Electron cache growth.</td></tr>
+        <tr><td><strong>cgroup v2 Memory Limit (<code>memory_limit_mb</code>)</strong></td><td>Linux</td><td>Places all Spotify PIDs into a dedicated user cgroup with <code>memory_limit_mb</code> (disabled by default: <code>0</code>), preventing Electron cache growth.</td></tr>
       </table>
     </div>
 
@@ -895,7 +911,7 @@
         <tr><td><code>use_chromium_flags:</code></td><td><code>false</code></td><td>Pass lean Chromium flags (or <code>~/.config/sptune/chromium_flags.yml</code>) when launching Spotify</td></tr>
         <tr><td><code>suspend_children:</code></td><td><code>false</code></td><td>Automatically suspend non-essential Spotify child processes in the 4s sweeper</td></tr>
         <tr><td><code>trim_working_set:</code></td><td><code>false</code></td><td>Periodically trim Spotify's resident working-set memory</td></tr>
-        <tr><td><code>memory_limit_mb:</code></td><td><code>150</code></td><td>Linux cgroup v2 memory cap in MiB (<code>0</code> disables the limit)</td></tr>
+        <tr><td><code>memory_limit_mb:</code></td><td><code>0</code> (disabled)</td><td>Linux cgroup v2 memory cap in MiB (<code>0</code> disables the limit; toggling on in Settings sets <code>150</code>)</td></tr>
       </table>
     </div>
 
@@ -916,58 +932,87 @@
   <!-- ==================== 10. PROFILING & SECURITY ==================== -->
   <section class="doc-page" id="page-diagnostics">
     <header class="article-header">
-      <h1>Profiling &amp; Security</h1>
-      <p class="article-lede">Two-tier performance profiling pipeline, deterministic regression gates, Linux bare-metal lab collectors, and 6-layer security &amp; structural quality guards.</p>
+      <h1>Profiling and security</h1>
+      <p class="article-lede">How <code>sptune</code> measures speed, memory, and audio latency, checks dependencies and code on every pull request, and publishes signed releases.</p>
     </header>
 
-    <h2 id="prof-pipeline">Two-tier profiling pipeline</h2>
-    <p>Every report records raw measured numbers (<code>Min</code>, <code>Med</code>, <code>Avg</code>, <code>Max</code>, <code>StdDev</code>, sample count, host/OS metadata, and baseline delta) with zero suppressed warnings:</p>
+    <h2 id="prof-pipeline">How performance is measured</h2>
+    <p>Every report prints raw numbers (min, median, average, max, standard deviation, sample count, host info, and baseline delta) with no suppressed warnings:</p>
     <ul>
-      <li><strong>Tier 1 — CI &amp; local commit gate (<code>perf/run-perf.sh --mode ci</code>):</strong>
+      <li><strong>CI and local perf gate (<code>lab-check --perf-only</code> / <code>./perf/run-perf.sh --mode ci</code>):</strong>
         <ul>
-          <li><strong><code>iai-callgrind</code> (<code>benches/iai.rs</code>):</strong> Deterministic Valgrind instruction-count (<code>Ir</code>) gate on pull requests (<code>&le; +2%</code>).</li>
-          <li><strong><code>GlobalAlloc</code> counter (<code>benches/alloc.rs</code>):</strong> Exact per-frame and per-tick heap allocation counts and bytes.</li>
-          <li><strong>Criterion suites (<code>--quick</code> in CI):</strong> <code>render</code>, <code>cache</code>, <code>tick</code>, <code>config</code>, <code>latency</code> (TTFD + input-to-frame), <code>network</code> (Soloist WS RTT + HTTP keep-alive), and <code>audio</code> (FFT spectral invariants).</li>
-          <li><strong>Cold-start &amp; binary size:</strong> Built-in cold-start timing loop and stripped release binary size tracking, summarized by <code>perf/summarize.py</code> and gated by <code>perf/delta.py --auto-ratchet</code>.</li>
+          <li>Instruction count checks catch deterministic slowdowns in rendering, config loading, and cache reads.</li>
+          <li>Heap allocation tracking counts per-frame and per-tick allocations so idle playback stays flat.</li>
+          <li>Timing benchmarks cover rendering, cache reads, ticks, startup latency, input-to-frame response, local WebSocket round-trip time, HTTP keep-alive, and audio FFT math.</li>
+          <li>Cold-start time and stripped release binary size are recorded on every run. A timing-only CI regression runs one automatic confirmation pass.</li>
         </ul>
       </li>
-      <li><strong>Tier 2 — Dedicated Linux bare-metal lab (<code>perf/linux/capture-lab.sh</code>):</strong>
+      <li><strong>Linux lab run (<code>./perf/linux/capture-lab.sh</code>):</strong>
         <ul>
-          <li><strong>Hardware PMU &amp; flamegraphs:</strong> <code>perf stat</code> (cycles, IPC, cache/branch misses) and native <code>perf</code> + <code>inferno</code> SVG / differential flamegraphs.</li>
-          <li><strong>Heap &amp; syscall profiling:</strong> <code>valgrind --tool=massif</code> (+ <code>ms_print</code>), optional <code>--tool=dhat</code>, <code>strace -c</code> syscall histograms, and rootless <code>bpftrace</code> (<code>sched_switch</code> + TCP).</li>
-          <li><strong>Live network, audio &amp; RSS probes:</strong> <code>net-probe.sh</code> (DNS/TCP/TLS/TTFB + <code>ss -ti</code>), cross-OS audio sink probes (Linux <code>pw-top</code>/<code>pactl</code>, Windows WASAPI, macOS CoreAudio), and <code>perf/bench_perf.sh</code> (<code>/proc</code> PSS/RSS/CPU% vs Spotify Desktop).</li>
+          <li>Hardware counters record CPU cycles, instructions per cycle, cache misses, and branch misses, alongside flamegraphs.</li>
+          <li>Heap profiling, syscall counts, and optional eBPF traces show where memory and time go.</li>
+          <li>Live probes measure DNS/TCP/TLS/TTFB timing, audio sink latency, and memory use compared against Spotify Desktop.</li>
         </ul>
       </li>
     </ul>
 
-    <h2 id="prof-thresholds">CI vs Linux lab gate thresholds</h2>
-    <table>
-      <thead>
-        <tr><th>Metric class</th><th>CI (<code>--mode ci</code>)</th><th>Linux lab (<code>--mode lab</code>)</th></tr>
-      </thead>
-      <tbody>
-        <tr><td>Build warnings, test failures, <code>ast-grep</code> findings, audio invariants</td><td><code>0</code> (strict)</td><td><code>0</code> (strict)</td></tr>
-        <tr><td><code>cargo-audit</code> CVEs, <code>semgrep</code> findings, <code>ripwire</code> delta</td><td><code>no_increase</code></td><td><code>no_increase</code></td></tr>
-        <tr><td><code>iai-callgrind</code> instruction count (<code>Ir</code>)</td><td><code>&gt; +2%</code></td><td><code>&gt; +2%</code></td></tr>
-        <tr><td>Per-frame / per-tick heap <code>alloc_count</code> &amp; <code>alloc_bytes</code></td><td><code>&gt; +5%</code></td><td><code>&gt; +2%</code></td></tr>
-        <tr><td>Stripped release binary size</td><td><code>&gt; +5%</code></td><td><code>&gt; +2%</code></td></tr>
-        <tr><td>Loopback WS / HTTP / TTFD / FFT / Criterion median latency</td><td><code>&gt; +35%</code></td><td><code>&gt; +10%</code></td></tr>
-        <tr><td>Hardware PMU <code>cycles</code></td><td><code>n/a</code></td><td><code>&gt; +15%</code></td></tr>
-      </tbody>
-    </table>
+    <h2 id="prof-thresholds">CI and Linux lab thresholds</h2>
+    <p>Shared CI runners vary on wall-clock timing, so CI uses wider warning and failure bands. The Linux lab checks tighter hardware limits.</p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Metric</th><th>CI (<code>--mode ci</code>)</th><th>Linux lab (<code>--mode lab</code>)</th></tr>
+        </thead>
+        <tbody>
+          <tr><td>Build warnings, test failures, structural rule hits</td><td><code>&gt; 0</code> fail</td><td><code>&gt; 0</code> fail</td></tr>
+          <tr><td>Dependency advisories, static scan hits</td><td><code>&gt; base</code> fail</td><td><code>&gt; base</code> fail</td></tr>
+          <tr><td>Code structure delta</td><td><code>&gt; base</code> warn</td><td><code>&gt; base</code> warn</td></tr>
+          <tr><td>Instruction count</td><td><code>&gt; +1.2%</code> warn &middot; <code>&gt; +2.0%</code> fail</td><td><code>&gt; +1.2%</code> warn &middot; <code>&gt; +2.0%</code> fail</td></tr>
+          <tr><td>Per-frame and per-tick heap allocations</td><td><code>&gt; +3.0%</code> warn &middot; <code>&gt; +5.0%</code> fail</td><td><code>&gt; +2.0%</code> fail</td></tr>
+          <tr><td>Stripped release binary size</td><td><code>&ge; 30 MiB</code> or <code>&ge; +10 MiB</code> warn</td><td><code>&ge; 30 MiB</code> or <code>&ge; +10 MiB</code> warn</td></tr>
+          <tr><td>Benchmark median latency</td><td><code>&gt; +30%</code> &amp; <code>&ge; 100 ns</code> warn &middot; <code>&gt; +75%</code> &amp; <code>&ge; 500 ns</code> fail</td><td><code>&gt; +10%</code> fail</td></tr>
+          <tr><td>Cold start time</td><td><code>&gt; +35%</code> &amp; <code>&ge; 3 ms</code> warn &middot; <code>&gt; +100%</code> &amp; <code>&ge; 10 ms</code> fail</td><td><code>&gt; +10%</code> fail</td></tr>
+          <tr><td>CPU cycles</td><td><code>&gt; +30%</code> warn &middot; <code>&gt; +55%</code> fail</td><td><code>&gt; +15%</code> fail</td></tr>
+          <tr><td>Private and working-set memory</td><td><code>&gt; +25%</code> &amp; <code>&ge; 10 MB</code> warn &middot; <code>&gt; +75%</code> &amp; <code>&ge; 30 MB</code> fail</td><td><code>&gt; +10%</code> fail</td></tr>
+          <tr><td>CPU usage</td><td><code>&gt; +30%</code> &amp; <code>&ge; 3%</code> warn &middot; <code>&gt; +100%</code> &amp; <code>&ge; 10%</code> fail</td><td><code>&gt; +15%</code> fail</td></tr>
+          <tr><td>Network wire and TCP bytes</td><td><code>&gt; +3%</code>/<code>+5%</code> warn &middot; <code>&gt; +10%</code>/<code>+25%</code> fail</td><td><code>&gt; +2%</code> / <code>&gt; +10%</code> fail</td></tr>
+          <tr><td>Audio and network latency</td><td><code>&gt; +30%</code> warn</td><td><code>&gt; +30%</code> warn</td></tr>
+        </tbody>
+      </table>
+    </div>
 
-    <h2 id="sec-guards">Security &amp; structural quality guards</h2>
-    <p>Six automated guards run locally via <code>./perf/verify-commit.sh</code> and on every PR in <code>.github/workflows/ci.yml</code>:</p>
+    <h2 id="ci-workflows">CI workflows and triggers</h2>
+    <p>Every GitHub Action is pinned to a commit SHA. Pull request jobs run only for paths that changed; secret and commit-policy checks run on both push and pull requests.</p>
+    <div class="table-scroll">
+      <table>
+        <thead>
+          <tr><th>Workflow</th><th>Trigger</th><th>What it runs</th></tr>
+        </thead>
+        <tbody>
+          <tr><td><code>ci.yml</code></td><td>PR (path-filtered) + push (secrets, policy)</td><td>Format, Clippy with warnings as errors, tests on Linux/Windows/macOS, static code scans, workflow lint, Python lint and tests, docs JS check, dependency vulnerability scan, instruction and allocation gates, secret scans, commit policy</td></tr>
+          <tr><td><code>deep-checks.yml</code></td><td>Push / PR (path-filtered) + Monday 03:00</td><td>License and advisory checks (<code>cargo-deny</code>) and undefined-behavior checks (<code>miri</code> on core library)</td></tr>
+          <tr><td><code>mutation.yml</code></td><td>PR (core logic changes) + Monday 04:00</td><td>Mutation testing with <code>cargo-mutants</code> and <code>nextest</code></td></tr>
+          <tr><td><code>release.yml</code></td><td>Tags <code>v*</code></td><td>Cross-OS release builds (Linux <code>.tar.gz</code>/<code>.deb</code>/<code>.rpm</code>, Windows <code>.zip</code>, macOS <code>.tar.gz</code>), <code>SHA256SUMS.txt</code>, and build provenance attestations</td></tr>
+          <tr><td><code>auto-release.yml</code></td><td>Push to <code>main</code></td><td>Reads <code>release:major|minor|patch</code> labels or trailers, bumps the version, tags the commit, and runs <code>release.yml</code></td></tr>
+          <tr><td><code>dependabot.yml</code></td><td>Weekly Monday</td><td>Groups minor and patch updates for GitHub Actions and Cargo crates</td></tr>
+        </tbody>
+      </table>
+    </div>
+
+    <div class="note-box note-warn">
+      <p><span class="note-label">Note</span>Structural complexity deltas run locally only (<code>./verify.sh</code>). GitHub CI checks vulnerabilities with <code>osv-scanner</code> and <code>cargo-deny</code>.</p>
+    </div>
+
+    <h2 id="sec-guards">Security checks</h2>
     <ol>
-      <li><strong><code>ast-grep</code> banked structural rules (<code>sgconfig.yml</code> + <code>rules/</code>):</strong> Blocks <code>#[allow(...)]</code> suppressions (<code>no-allow-suppression</code>), TLS verification bypasses (<code>no-danger-accept-invalid-certs</code>), leftover <code>dbg!</code> macros (<code>no-dbg-macro</code>), secret printing (<code>no-secret-println</code>), blocking sleeps on the UI thread (<code>no-thread-sleep-in-tui</code>), and unfinished <code>todo!</code>/<code>unimplemented!</code> panics.</li>
-      <li><strong><code>semgrep</code> blocking Rust security scan:</strong> Runs <code>semgrep --config r/rust --error</code> across <code>src/</code> and <code>crates/</code> in CI; any finding fails the build.</li>
-      <li><strong><code>cargo-audit</code> CVE scanning:</strong> Checks <code>Cargo.lock</code> against the RustSec advisory database on every commit gate.</li>
-      <li><strong><code>cargo-deny</code> supply-chain policy (<code>deny.toml</code>):</strong> Enforces an explicit SPDX license allowlist, restricts dependencies to <code>crates.io</code> only (no unknown registries or git sources), and flags banned/duplicate crates.</li>
-      <li><strong><code>ripwire</code> structural quality delta:</strong> Tracks architectural coupling and complexity deltas across <code>src/**</code> and <code>crates/**</code> (<code>--quality-delta</code>).</li>
-      <li><strong>Zero-warning compiler, Clippy &amp; OAuth PKCE policy:</strong> Enforces <code>cargo clippy --workspace --all-targets -- -D warnings</code> and <code>RUSTFLAGS="-D warnings" cargo test --workspace --locked</code> across Linux, Windows, and macOS, using OAuth 2.0 PKCE exclusively (no client secret stored or transmitted).</li>
+      <li>Custom structural rules block compiler warning suppressions, TLS verification bypasses, leftover debug macros, secret logging, blocking sleeps on the UI thread, and unfinished panics.</li>
+      <li>Semgrep scans the Rust code with blocking rules and disables inline ignore comments.</li>
+      <li>Gitleaks and TruffleHog scan commits on every push and pull request. Commit policy warns on long subjects, type prefixes, or large diffs.</li>
+      <li><code>osv-scanner</code> and <code>cargo-deny</code> check known advisories, licenses, yanked crates, wildcard versions, and unknown registries. Three unmaintained advisories (<code>bincode</code>, <code>chrono</code>, <code>proc-macro-error2</code>) have tracked ignores expiring <code>2027-06-01</code>.</li>
+      <li>Authentication uses OAuth 2.0 PKCE, so no client secret is stored or sent. Release builds fail on any compiler warning across Linux, Windows, and macOS.</li>
     </ol>
 
-    <h2 id="prof-commands">Verification &amp; profiling commands</h2>
+    <h2 id="prof-commands">Commands</h2>
     <div class="code-block">
       <div class="code-bar">
         <div class="tab-list" role="tablist">
@@ -978,24 +1023,28 @@
       </div>
 
       <div class="tab-pane active">
-        <pre><span class="comment"># Full local CI-parity pre-push gate (fmt + clippy + tests + security + delta)</span>
-<span class="cmd">./perf/verify-commit.sh</span>
+        <pre><span class="comment"># Full local CI-parity pre-push gate (delegates to lab-check when installed)</span>
+<span class="cmd">./verify.sh</span>
 
-<span class="comment"># Static structural &amp; security guards</span>
-<span class="cmd">ast-grep</span> scan
-<span class="cmd">semgrep</span> --config r/rust --error src/ crates/
-<span class="cmd">cargo deny</span> check licenses sources bans
-<span class="cmd">cargo audit</span></pre>
+<span class="comment"># Static structural, workflow &amp; supply-chain guards</span>
+<span class="cmd">ast-grep</span> scan &amp;&amp; <span class="cmd">ast-grep</span> test
+<span class="cmd">semgrep</span> --config r/rust --disable-nosem --error src/ crates/
+<span class="cmd">cargo deny</span> --workspace --locked check
+<span class="cmd">zizmor</span> --persona=pedantic --min-severity=medium --min-confidence=medium --strict-collection .
+<span class="cmd">pinact</span> run --fix=false --verify-comment</pre>
       </div>
 
       <div class="tab-pane">
         <pre><span class="comment"># Deterministic instruction-count &amp; heap-allocation suites</span>
-<span class="cmd">cargo bench</span> --bench iai
-<span class="cmd">cargo bench</span> --bench alloc
+<span class="cmd">cargo bench</span> --bench iai --locked
+<span class="cmd">cargo bench</span> --bench alloc --locked
 
-<span class="comment"># Linux bare-metal lab (PMU perf stat, inferno SVG, massif/dhat, strace, bpftrace)</span>
-<span class="cmd">./perf/linux/capture-lab.sh</span>
-<span class="cmd">./perf/linux/capture-lab.sh</span> --with-dhat</pre>
+<span class="comment"># Perf harness (CI mode or Lab mode)</span>
+<span class="cmd">./perf/run-perf.sh</span> --mode ci
+<span class="cmd">./perf/run-perf.sh</span> --mode lab
+
+<span class="comment"># Linux bare-metal lab (PMU perf stat, inferno SVG, massif + dhat, strace, bpftrace)</span>
+<span class="cmd">./perf/linux/capture-lab.sh</span></pre>
       </div>
     </div>
 
@@ -1018,7 +1067,7 @@
 <aside class="toc" aria-label="On this page" style="visibility:hidden">
   <div class="toc-title">On this page</div>
   <ul class="toc-list">
-    <li style="display:none"><a class="toc-link" data-page="overview" href="#surfaces">Four integrated capabilities</a></li>
+    <li style="display:none"><a class="toc-link" data-page="overview" href="#surfaces">Four capabilities in one binary</a></li>
     <li style="display:none"><a class="toc-link" data-page="overview" href="#design-goals">Design goals</a></li>
     <li style="display:none"><a class="toc-link" data-page="overview" href="#architecture">Architecture</a></li>
     <li style="display:none"><a class="toc-link" data-page="overview" href="#features">Feature matrix</a></li>
@@ -1049,6 +1098,7 @@
     <li style="display:none"><a class="toc-link" data-page="cli" href="#cli-format">Format string specifiers</a></li>
 
     <li style="display:none"><a class="toc-link" data-page="configuration" href="#cfg-files">Config &amp; cache files</a></li>
+    <li style="display:none"><a class="toc-link" data-page="configuration" href="#cli-backup">Backup, Tray &amp; Window</a></li>
     <li style="display:none"><a class="toc-link" data-page="configuration" href="#cfg-behavior">behavior:</a></li>
     <li style="display:none"><a class="toc-link" data-page="configuration" href="#cfg-theme">theme:</a></li>
     <li style="display:none"><a class="toc-link" data-page="configuration" href="#cfg-terminal">terminal: &amp; platform:</a></li>
@@ -1067,6 +1117,7 @@
 
     <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#prof-pipeline">Two-tier profiling pipeline</a></li>
     <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#prof-thresholds">CI vs Linux lab thresholds</a></li>
+    <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#ci-workflows">CI workflows &amp; matrix</a></li>
     <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#sec-guards">Security &amp; quality guards</a></li>
     <li style="display:none"><a class="toc-link" data-page="diagnostics" href="#prof-commands">Verification &amp; profiling commands</a></li>
   </ul>
@@ -1084,6 +1135,6 @@
   </div>
 </div>
 
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>

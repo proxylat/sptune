@@ -7,32 +7,51 @@ members = [
 ]
 resolver = "2"
 
+[workspace.package]
+version = "3.1.1"
+
+[workspace.lints.rust]
+warnings = "warn"
+unused = "warn"
+dead_code = "warn"
+
+[workspace.lints.clippy]
+allow_attributes = "warn"
+allow_attributes_without_reason = "warn"
+undocumented_unsafe_blocks = "warn"
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+
 [workspace.dependencies]
-serde = { version = "1.0", features = ["derive"] }
-serde_json = "1.0.154"
-base64 = "0.22"
-anyhow = "1.0.43"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
+base64 = "0.22.1"
+anyhow = "1.0.105"
 rspotify = { version = "0.16.1", default-features = false, features = ["client-reqwest", "reqwest-rustls-tls"] }
 ratatui = { version = "0.30.2", default-features = false, features = ["crossterm"] }
 serde-saphyr = "3.0.0"
-dirs = "7"
-clap = { version = "4.6.9", default-features = false, features = ["std", "help", "usage"] }
+dirs = "7.0.0"
+clap = { version = "4.6.10", default-features = false, features = ["std", "help", "usage"] }
 unicode-width = "0.2.3"
-arboard = { version = "3.6.1", default-features = false }
+arboard = { version = "3.7.0", default-features = false }
 crossterm = "0.29.0"
-tokio = { version = "1.53.1", features = ["rt", "sync", "time", "net"] }
-reqwest = { version = "0.12", default-features = false, features = ["json", "rustls-tls"] }
-chrono = "0.4"
-futures = "0.3"
+tokio = { version = "1.54.1", features = ["rt", "sync", "time", "net"] }
+reqwest = { version = "0.12.28", default-features = false, features = ["json", "rustls-tls"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+chacha20poly1305 = { version = "0.10.1", default-features = false, features = ["alloc", "getrandom"] }
+zeroize = "1.9.2"
+chrono = "0.4.45"
+futures = "0.3.34"
 clap_complete = "4.6.12"
 tokio-tungstenite = { version = "0.30.0", default-features = false, features = ["connect"] }
-image = { version = "0.25", default-features = false, features = ["jpeg", "png"] }
+image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
 rustfft = "6.4.1"
 wasapi = "0.28.0"
-win-gsmtc = "0.1"
+win-gsmtc = "0.1.0"
 libpulse-binding = "2.30.1"
 libpulse-simple-binding = "2.29.0"
-zbus = { version = "6.6.0", default-features = false, features = ["tokio", "proxy", "service"] }
+zbus = { version = "6.12.0", default-features = false, features = ["tokio", "proxy", "service"] }
 sptune-core = { path = "crates/sptune-core" }
 sptune-tui = { path = "crates/sptune-tui" }
 sptune-handlers = { path = "crates/sptune-handlers" }
@@ -42,10 +61,11 @@ name = "sptune"
 description = "A terminal user interface for Spotify"
 keywords = ["spotify", "tui", "cli", "terminal"]
 categories = ["command-line-utilities"]
-version = "3.1.1"
+version.workspace = true
 authors = ["Proxy Works"]
 edition = "2021"
 license = "MIT"
+publish = false
 documentation = "https://proxylat.github.io/sptune/"
 repository = "https://github.com/proxylat/sptune"
 
@@ -72,6 +92,14 @@ codegen-units = 16
 incremental = true
 debug = 0
 strip = false
+
+[profile.mutants]
+inherits = "test"
+debug = 0
+codegen-units = 256
+
+[lints]
+workspace = true
 
 [dependencies]
 sptune-core.workspace = true

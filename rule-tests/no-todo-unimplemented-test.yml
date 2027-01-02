@@ -1,0 +1,15 @@
+id: no-todo-unimplemented
+valid:
+  - |
+    fn done() -> i32 {
+        1
+    }
+invalid:
+  - |
+    fn pending() -> i32 {
+        todo!()
+    }
+  - |
+    fn stub() -> i32 {
+        unimplemented!("later")
+    }

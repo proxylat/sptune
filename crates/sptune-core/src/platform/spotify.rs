@@ -101,53 +101,94 @@ pub fn launch(cfg: &SpotifyConfig) -> anyhow::Result<std::process::Child> {
 
 // Pids this process has already suspended. Windows NtSuspendProcess is
 // reference-counted, so re-suspending an already-suspended pid would make a
-// later single resume leave it half-frozen; every suspend path goes through
-// the registry so each pid is only ever suspended once per sptune session.
-fn handled_registry() -> &'static std::sync::Mutex<std::collections::HashSet<u32>> {
+// later single resume leave it half-frozen; only suspended pids go here.
+fn suspended_registry() -> &'static std::sync::Mutex<std::collections::HashSet<u32>> {
   use std::sync::{Mutex, OnceLock};
   static REGISTRY: OnceLock<Mutex<std::collections::HashSet<u32>>> = OnceLock::new();
   REGISTRY.get_or_init(|| Mutex::new(std::collections::HashSet::new()))
 }
 
-/// One sweep pass over the Spotify tree under `root`:
-/// 1. `--type=renderer` helpers are killed outright (they are the memory
-///    hogs; Spotify respawns them on demand).
-/// 2. every other child is suspended (and trimmed when enabled) — EXCEPT the
-///    NetworkService utility process, which is never suspended and never
-///    trimmed.
-///    Safe to call repeatedly — late-spawning children get caught on a later
-///    pass, already-handled ones are skipped. Returns how many pids were touched.
-pub fn sweep_processes(root: u32, do_suspend: bool, do_trim: bool) -> usize {
+struct SweepPlan<'a> {
+  kill_renderers: Vec<u32>,
+  to_suspend: Vec<u32>,
+  to_trim: Vec<(u32, &'a str)>,
+}
+
+/// Partition Spotify child processes into explicit sweep passes:
+/// - Unreadable (`None`) cmdlines and `NetworkService` utility processes are
+///   always excluded (fail-safe: never killed, suspended, or trimmed).
+/// - Pass 1 kills `--type=renderer` helpers first.
+/// - Pass 2 suspends remaining eligible children; Pass 3 trims working sets.
+fn plan_sweep(
+  children: &[(u32, Option<String>)],
+  do_suspend: bool,
+  do_trim: bool,
+) -> SweepPlan<'_> {
   let is_network = crate::platform::chromium_flags::is_network_service;
-  let mut registry = handled_registry().lock().unwrap();
-  let mut touched = 0;
-  for (pid, cmd) in descendants(root) {
-    if is_network(&cmd) {
-      // The one exclusion: never suspended, never trimmed.
+  let mut kill_renderers = Vec::new();
+  let mut to_suspend = Vec::new();
+  let mut to_trim = Vec::new();
+  for (pid, cmd) in children {
+    let Some(cmd) = cmd.as_deref() else {
+      continue;
+    };
+    if is_network(cmd) {
       continue;
     }
     if do_suspend && cmd.contains("--type=renderer") {
-      kill_process(pid);
-      registry.remove(&pid); // a respawned renderer gets a new pid anyway
-      touched += 1;
+      kill_renderers.push(*pid);
       continue;
     }
-    if registry.insert(pid) {
-      touched += 1;
-      if do_suspend {
-        #[cfg(target_os = "linux")]
-        crate::platform::linux::suspend_process(pid);
-        #[cfg(windows)]
-        crate::platform::windows::suspend_only(pid);
-      }
-      if do_trim {
-        #[cfg(target_os = "linux")]
-        crate::platform::linux::trim_process(pid, &cmd);
-        #[cfg(windows)]
-        crate::platform::windows::trim_process(pid, &cmd);
-      }
+    if do_suspend {
+      to_suspend.push(*pid);
+    }
+    if do_trim {
+      to_trim.push((*pid, cmd));
     }
   }
+  SweepPlan {
+    kill_renderers,
+    to_suspend,
+    to_trim,
+  }
+}
+
+/// One sweep pass over the Spotify tree under `root`:
+/// 1. Kill `--type=renderer` helpers first and drop them from the suspend registry.
+/// 2. Suspend remaining children (except `NetworkService` and unreadable cmdlines).
+/// 3. Trim working sets independently without polluting the suspend registry.
+pub fn sweep_processes(root: u32, do_suspend: bool, do_trim: bool) -> usize {
+  let children = descendants(root);
+  let plan = plan_sweep(&children, do_suspend, do_trim);
+  let mut registry = suspended_registry().lock().unwrap();
+  let mut touched = 0;
+
+  for pid in plan.kill_renderers {
+    kill_process(pid);
+    registry.remove(&pid);
+    touched += 1;
+  }
+
+  for pid in plan.to_suspend {
+    if registry.insert(pid) {
+      touched += 1;
+      #[cfg(target_os = "linux")]
+      crate::platform::linux::suspend_process(pid);
+      #[cfg(windows)]
+      crate::platform::windows::suspend_only(pid);
+    }
+  }
+
+  for (pid, cmd) in plan.to_trim {
+    touched += 1;
+    #[cfg(target_os = "linux")]
+    crate::platform::linux::trim_process(pid, cmd);
+    #[cfg(windows)]
+    crate::platform::windows::trim_process(pid, cmd);
+    #[cfg(not(any(target_os = "linux", windows)))]
+    let _ = (pid, cmd);
+  }
+
   touched
 }
 
@@ -167,7 +208,7 @@ fn kill_process(pid: u32) {
   }
 }
 
-fn descendants(root: u32) -> Vec<(u32, String)> {
+fn descendants(root: u32) -> Vec<(u32, Option<String>)> {
   #[cfg(target_os = "linux")]
   {
     crate::platform::linux::descendants_of(root)
@@ -200,10 +241,7 @@ pub fn find_root_pid() -> Option<u32> {
   }
 }
 
-/// Manual suspend: freeze every Spotify helper process currently running,
-/// NetworkService included (only its working set is spared from trimming).
-/// Registry-deduped, so pids the auto sweeper already suspended are not
-/// touched twice.
+/// Manual suspend: kill renderers and freeze non-NetworkService Spotify helpers.
 pub fn suspend_processes(root: u32) {
   sweep_processes(root, true, false);
 }
@@ -211,15 +249,55 @@ pub fn suspend_processes(root: u32) {
 /// Resume everything sptune suspended this session, then clear the registry
 /// so a later manual suspend starts fresh.
 pub fn resume_processes(root: u32) {
+  let extra_pids: Vec<u32> = {
+    let mut reg = suspended_registry().lock().unwrap();
+    reg.drain().collect()
+  };
   #[cfg(not(any(target_os = "linux", windows)))]
-  let _ = root;
+  let _ = (root, extra_pids);
   #[cfg(target_os = "linux")]
   {
-    crate::platform::linux::resume_children_of(root);
+    crate::platform::linux::resume_children_of(root, &extra_pids);
   }
   #[cfg(windows)]
   {
-    crate::platform::windows::resume_children_of(root);
+    crate::platform::windows::resume_children_of(root, &extra_pids);
   }
-  handled_registry().lock().unwrap().clear();
+}
+
+/// Terminate all Spotify desktop processes (used on exit when `auto_launch` is enabled).
+pub fn kill_all() {
+  #[cfg(target_os = "linux")]
+  crate::platform::linux::kill_all();
+  #[cfg(windows)]
+  crate::platform::windows::kill_all();
+  suspended_registry().lock().unwrap().clear();
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+
+  #[test]
+  fn sweep_kills_renderers_first_and_protects_network_and_unknown() {
+    let children = vec![
+      (
+        10,
+        Some("Spotify.exe --type=utility --utility-sub-type=network.mojom.NetworkService".into()),
+      ),
+      (20, Some("Spotify.exe --type=gpu-process".into())),
+      (30, Some("Spotify.exe --type=renderer --lang=en-US".into())),
+      (40, None),
+    ];
+
+    let plan = plan_sweep(&children, true, true);
+    assert_eq!(plan.kill_renderers, vec![30]);
+    assert_eq!(plan.to_suspend, vec![20]);
+    assert_eq!(plan.to_trim, vec![(20, "Spotify.exe --type=gpu-process")]);
+
+    let trim_only = plan_sweep(&children, false, true);
+    assert!(trim_only.kill_renderers.is_empty());
+    assert!(trim_only.to_suspend.is_empty());
+    assert_eq!(trim_only.to_trim.len(), 2);
+  }
 }

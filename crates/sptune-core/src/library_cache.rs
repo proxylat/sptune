@@ -3,7 +3,7 @@ use std::{
   fs,
   path::PathBuf,
   sync::{
-    atomic::{AtomicBool, Ordering},
+    atomic::{AtomicBool, AtomicU64, Ordering},
     Arc, Mutex,
   },
   time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -19,14 +19,24 @@ const CONFIG_DIR: &str = ".config";
 const APP_CONFIG_DIR: &str = "sptune";
 const CACHE_FILE: &str = "library_cache.json";
 const MAX_CACHED_LISTS: usize = 16;
-/// Entries older than this are evicted on load (ToS: no indefinite storage).
-const CACHE_TTL_SECS: u64 = 7 * 86400;
+/// Default disk cache TTL (24 hours), configurable via `behavior.cache_ttl_hours`.
+pub const DEFAULT_CACHE_TTL_SECS: u64 = 24 * 3600;
+static CACHE_TTL_SECS: AtomicU64 = AtomicU64::new(DEFAULT_CACHE_TTL_SECS);
+
+pub fn cache_ttl_secs() -> u64 {
+  CACHE_TTL_SECS.load(Ordering::Relaxed)
+}
+
+pub fn set_cache_ttl_hours(hours: u64) {
+  CACHE_TTL_SECS.store(hours.max(1).saturating_mul(3600), Ordering::Relaxed);
+}
 
 /// Disk cache of whole "my library" lists (playlists, saved
-/// tracks/albums/shows), keyed by endpoint. Entries live 7 days; the
-/// screen is served from cache and merged with a delta probe on open, so a
-/// throttled endpoint never blanks the UI.
-// terms — caches only track metadata (FullTrack/SavedTrack), never audio features; TTL infinite but reconciled on each open via snapshot/total delta (backend.rs:2710); attribution intact via Spotify Web API; no Cache-Control headers from API so client-side only
+/// tracks/albums/shows), keyed by endpoint. Entries expire after
+/// `cache_ttl_secs()` (default 24h); the screen is served from cache and
+/// merged with a delta probe on open, so a throttled endpoint never blanks
+/// the UI.
+// terms — caches only track metadata (FullTrack/SavedTrack), never audio features; reconciled on open via snapshot/total delta; attribution intact via Spotify Web API; no Cache-Control headers from API so client-side only
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct CachedList {
   pub fetched_at: u64,
@@ -71,7 +81,8 @@ impl LibraryCache {
     }
     if let Ok(contents) = fs::read_to_string(&self.path) {
       if let Ok(mut map) = serde_json::from_str::<HashMap<String, CachedList>>(&contents) {
-        map.retain(|_, e| now_secs().saturating_sub(e.fetched_at) < CACHE_TTL_SECS);
+        let ttl = cache_ttl_secs();
+        map.retain(|_, e| now_secs().saturating_sub(e.fetched_at) < ttl);
         self.map = map;
       }
     }
@@ -220,7 +231,7 @@ impl LibraryCache {
     }
     let tmp = path.with_extension("json.tmp");
     if fs::write(&tmp, json).is_ok() {
-      #[cfg(unix)]
+      #[cfg(all(unix, not(miri)))]
       {
         use std::os::unix::fs::PermissionsExt;
         let _ = fs::set_permissions(&tmp, fs::Permissions::from_mode(0o600));

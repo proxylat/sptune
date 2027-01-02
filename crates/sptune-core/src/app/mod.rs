@@ -49,6 +49,7 @@ pub struct App {
   pub artist_cover_fetching: Option<String>,
   pub cover_caps: crate::cover_art::CoverCaps,
   pub track_credits: Option<Vec<String>>,
+  pub now_playing_album_meta: Option<NowPlayingAlbumMeta>,
   pub track_meta: Option<crate::metadata::TrackMeta>,
   pub queue_next: Option<String>,
   pub queue_items: Vec<PlayableItem>,
@@ -59,6 +60,7 @@ pub struct App {
   pub album_table_context: AlbumTableContext,
   pub saved_album_tracks_index: usize,
   pub api_errors: Vec<ApiError>,
+  pub error_scroll_offset: u16,
   pub current_playback_context: Option<CurrentPlaybackContext>,
   /// True while the soloist WS loop is feeding playback state; suppresses the Web API poll.
   pub soloist_live: bool,
@@ -202,8 +204,10 @@ pub struct App {
   pub request_log_gen: u64,
   pub startup_at: Instant,
   pub first_draw_ms: Option<u64>,
-  // Manual suspend state for the Spotify client's helper processes (playbar button + "Suspend/Re...
+  // Manual suspend state for the Spotify client's helper processes (playbar button + "Suspend/Resume").
   pub processes_suspended: bool,
+  // Session override: set true when user clicks Resume so the 4s sweeper does not re-suspend.
+  pub suspend_paused: bool,
   pub show_process_suspend: bool,
   pub desktop_notifications: bool,
   pub mock_mode: bool,
@@ -225,6 +229,7 @@ impl Default for App {
       artist_cover_fetching: None,
       cover_caps: crate::cover_art::CoverCaps::halfblocks(),
       track_credits: None,
+      now_playing_album_meta: None,
       track_meta: None,
       queue_next: None,
       queue_items: vec![],
@@ -260,6 +265,7 @@ impl Default for App {
       navigation_stack: vec![DEFAULT_ROUTE],
       large_search_limit: 50,
       api_errors: Vec::new(),
+      error_scroll_offset: 0,
       current_playback_context: None,
       soloist_live: false,
       devices: None,
@@ -382,6 +388,7 @@ impl Default for App {
       theme_preset_index: None,
       dev_view: false,
       processes_suspended: false,
+      suspend_paused: false,
       show_process_suspend: false,
       desktop_notifications: true,
       mock_mode: false,
@@ -602,6 +609,7 @@ impl App {
     crate::log_file::error(&msg);
     self.push_api_error(msg);
     if self.get_current_route().id != RouteId::Error {
+      self.error_scroll_offset = 0;
       self.push_navigation_stack(RouteId::Error, ActiveBlock::Error);
     }
   }
@@ -743,6 +751,7 @@ impl App {
   /// scan alone can take a second).
   pub fn toggle_process_suspend(&mut self) {
     self.processes_suspended = !self.processes_suspended;
+    self.suspend_paused = !self.processes_suspended;
     self.dispatch(IoEvent::ToggleProcessSuspend);
   }
 

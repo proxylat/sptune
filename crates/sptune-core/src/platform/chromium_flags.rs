@@ -1,5 +1,6 @@
 use std::path::PathBuf;
 
+/// Embedded default Spotify Desktop Chromium flags (override at `~/.config/sptune/chromium_flags.yml`).
 const DEFAULT_FLAGS_YML: &str = include_str!("../../../../chromium_flags.yml.example");
 
 pub fn chromium_flags_path() -> PathBuf {

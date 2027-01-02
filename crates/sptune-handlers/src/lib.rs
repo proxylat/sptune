@@ -220,7 +220,24 @@ fn handle_block_events(key: Key, app: &mut App) {
     ActiveBlock::HelpMenu => {
       help_keys::handler(key, app);
     }
-    ActiveBlock::Error => {}
+    ActiveBlock::Error => match key {
+      Key::Down | Key::Char('j') => {
+        app.error_scroll_offset = app.error_scroll_offset.saturating_add(1);
+      }
+      Key::Up | Key::Char('k') => {
+        app.error_scroll_offset = app.error_scroll_offset.saturating_sub(1);
+      }
+      Key::PageDown => {
+        app.error_scroll_offset = app.error_scroll_offset.saturating_add(10);
+      }
+      Key::PageUp => {
+        app.error_scroll_offset = app.error_scroll_offset.saturating_sub(10);
+      }
+      Key::Home | Key::Char('g') => {
+        app.error_scroll_offset = 0;
+      }
+      _ => {}
+    },
     ActiveBlock::SelectDevice => {
       select_device::handler(key, app);
     }

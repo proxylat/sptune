@@ -120,6 +120,7 @@ pub enum IoEvent {
   GetLyrics,
   GetCoverArt(String, String),
   GetTrackCredits(String),
+  GetNowPlayingAlbumMeta(String),
   GetQueue,
   ToggleProcessSuspend,
   ResumeLastTrack(String),
@@ -211,7 +212,8 @@ pub fn get_spotify(
     .unwrap_or_else(|_| PathBuf::from(rspotify::DEFAULT_CACHE_PATH));
   let config = Config {
     cache_path,
-    token_cached: true,
+    // Managed by `vault::write_token_file` so encrypted vaults never leak plaintext JSON.
+    token_cached: false,
     token_refreshing: false,
     ..Default::default()
   };
@@ -243,7 +245,10 @@ static SHARED_HTTP: OnceLock<reqwest::Client> = OnceLock::new();
 pub fn shared_http_client() -> reqwest::Client {
   SHARED_HTTP
     .get_or_init(|| {
+      crate::vault::init_tls_provider();
       reqwest::Client::builder()
+        .use_rustls_tls()
+        .min_tls_version(reqwest::tls::Version::TLS_1_2)
         .timeout(Duration::from_secs(10))
         .build()
         .expect("reqwest client with timeout builds")
@@ -420,6 +425,7 @@ impl<'a> Network<'a> {
       | IoEvent::GetCoverArt(_, _)
       | IoEvent::GetLyrics
       | IoEvent::GetTrackCredits(_)
+      | IoEvent::GetNowPlayingAlbumMeta(_)
       | IoEvent::SoloistWsWatch { .. }
       | IoEvent::ToggleProcessSuspend
       | IoEvent::TransferPlaybackToDeviceName(_) => true,
@@ -745,6 +751,9 @@ impl<'a> Network<'a> {
       IoEvent::GetTrackCredits(track_id) => {
         self.get_track_credits(track_id).await;
       }
+      IoEvent::GetNowPlayingAlbumMeta(album_id) => {
+        self.get_now_playing_album_meta(album_id).await;
+      }
       IoEvent::GetQueue => {
         self.get_queue().await;
       }
@@ -903,6 +912,7 @@ impl<'a> Network<'a> {
         if let Ok(mut pc) = self.playlist_cache.write() {
           pc.clear();
         }
+        crate::cover_art::clear_cache();
         let mut app = self.app.lock().await;
         app.playlist_uri_map.clear();
         app.set_status("Cache cleared", Some(2500));
@@ -1093,17 +1103,14 @@ impl<'a> Network<'a> {
             new_token_info.refresh_token = old.refresh_token.clone();
           }
         }
+        let token_to_save = new_token_info.clone();
         let (new_spotify, new_token_expiry) = get_spotify(new_token_info, &self.client_config);
         self.spotify = new_spotify;
-        let _ = self.spotify.write_token_cache().await;
-        #[cfg(unix)]
-        {
-          use std::os::unix::fs::PermissionsExt;
-          let _ = std::fs::set_permissions(
-            self.spotify.get_config().cache_path.clone(),
-            std::fs::Permissions::from_mode(0o600),
-          );
-        }
+        let _ = crate::vault::write_token_file(
+          &self.spotify.get_config().cache_path,
+          &token_to_save,
+          self.client_config.encrypt_secrets,
+        );
         let mut app = self.app.lock().await;
         app.spotify_token_expiry = new_token_expiry;
       }

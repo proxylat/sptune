@@ -1,0 +1,13 @@
+id: no-allow-suppression
+valid:
+  - |
+    fn ok() -> i32 {
+        42
+    }
+invalid:
+  - |
+    #[allow(dead_code)]
+    fn unused() {}
+  - |
+    #![allow(clippy::all)]
+    fn main() {}
