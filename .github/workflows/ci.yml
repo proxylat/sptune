@@ -1,8 +1,10 @@
 name: ci
 on:
   push:
-    branches: [main]
+    tags-ignore:
+      - '*'
   pull_request:
+  workflow_dispatch:
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -19,7 +21,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
-      is_pr: ${{ steps.detect.outputs.is_pr }}
+      run_ci: ${{ steps.detect.outputs.run_ci }}
       rust: ${{ steps.detect.outputs.rust }}
       rust_core: ${{ steps.detect.outputs.rust_core }}
       benches: ${{ steps.detect.outputs.benches }}
@@ -38,23 +40,34 @@ jobs:
         env:
           EVENT_NAME: ${{ github.event_name }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          BEFORE_SHA: ${{ github.event.before }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         run: |
           set -euo pipefail
-          if [ "$EVENT_NAME" != "pull_request" ]; then
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
             {
-              echo "is_pr=false"
-              echo "rust=false"
-              echo "rust_core=false"
-              echo "benches=false"
-              echo "perf=false"
-              echo "python=false"
-              echo "rules=false"
-              echo "deps=false"
-              echo "workflows=false"
-              echo "web_docs=false"
+              echo "run_ci=true"
+              echo "rust=true"
+              echo "rust_core=true"
+              echo "benches=true"
+              echo "perf=true"
+              echo "python=true"
+              echo "rules=true"
+              echo "deps=true"
+              echo "workflows=true"
+              echo "web_docs=true"
             } >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+
+          if [ "$EVENT_NAME" = "pull_request" ] && [ -n "$BASE_SHA" ]; then
+            DIFF_RANGE="${BASE_SHA}...${HEAD_SHA}"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            DIFF_RANGE="${BEFORE_SHA}..${HEAD_SHA}"
+          elif git rev-parse --verify origin/main >/dev/null 2>&1; then
+            DIFF_RANGE="origin/main...${HEAD_SHA}"
+          else
+            DIFF_RANGE="${HEAD_SHA}~1..${HEAD_SHA}"
           fi
 
           rust=false
@@ -67,6 +80,10 @@ jobs:
           workflows=false
           web_docs=false
 
+          FILES="$(git diff --name-only "$DIFF_RANGE" 2>/dev/null || true)"
+          if [ -z "$FILES" ] && [ "$BEFORE_SHA" = "0000000000000000000000000000000000000000" ]; then
+            rust=true; rust_core=true; benches=true; perf=true; python=true; rules=true; deps=true; workflows=true; web_docs=true
+          fi
           while IFS= read -r f; do
             [ -n "$f" ] || continue
             case "$f" in
@@ -80,7 +97,7 @@ jobs:
               benches/*)
                 benches=true
                 ;;
-              perf/*)
+              perf/*|verify.sh)
                 perf=true
                 ;;
               rules/*|rule-tests/*|sgconfig.yml)
@@ -100,10 +117,10 @@ jobs:
               *.py) python=true ;;
               Cargo.toml|*/Cargo.toml|Cargo.lock|*/Cargo.lock|deny.toml|osv-scanner.toml) deps=true ;;
             esac
-          done < <(git diff --name-only "${BASE_SHA}...${HEAD_SHA}")
+          done <<< "$FILES"
 
           {
-            echo "is_pr=true"
+            echo "run_ci=true"
             echo "rust=${rust}"
             echo "rust_core=${rust_core}"
             echo "benches=${benches}"
@@ -117,7 +134,7 @@ jobs:
 
   check:
     needs: changes
-    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.benches == 'true' || needs.changes.outputs.deps == 'true')
+    if: needs.changes.outputs.run_ci == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.benches == 'true' || needs.changes.outputs.deps == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -134,7 +151,7 @@ jobs:
 
   windows-check:
     needs: changes
-    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.deps == 'true')
+    if: needs.changes.outputs.run_ci == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.deps == 'true')
     runs-on: windows-latest
     timeout-minutes: 20
     steps:
@@ -148,7 +165,7 @@ jobs:
 
   macos-check:
     needs: changes
-    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.deps == 'true')
+    if: needs.changes.outputs.run_ci == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.deps == 'true')
     runs-on: macos-latest
     timeout-minutes: 20
     steps:
@@ -162,7 +179,7 @@ jobs:
 
   code-static:
     needs: changes
-    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.rules == 'true')
+    if: needs.changes.outputs.run_ci == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.rules == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -204,7 +221,7 @@ jobs:
 
   wf-lint:
     needs: changes
-    if: needs.changes.outputs.is_pr == 'true' && needs.changes.outputs.workflows == 'true'
+    if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.workflows == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -231,7 +248,7 @@ jobs:
 
   py-lint:
     needs: changes
-    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.python == 'true' || needs.changes.outputs.perf == 'true')
+    if: needs.changes.outputs.run_ci == 'true' && (needs.changes.outputs.python == 'true' || needs.changes.outputs.perf == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -254,7 +271,7 @@ jobs:
 
   web-docs:
     needs: changes
-    if: needs.changes.outputs.is_pr == 'true' && needs.changes.outputs.web_docs == 'true'
+    if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.web_docs == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -266,7 +283,7 @@ jobs:
 
   osv-scanner:
     needs: changes
-    if: needs.changes.outputs.is_pr == 'true' && needs.changes.outputs.deps == 'true'
+    if: needs.changes.outputs.run_ci == 'true' && needs.changes.outputs.deps == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -277,7 +294,7 @@ jobs:
   iai-gate:
     # PR must not regress iai instruction count (Ir) > 2% or alloc > 5%.
     needs: changes
-    if: needs.changes.outputs.is_pr == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.benches == 'true' || needs.changes.outputs.deps == 'true')
+    if: needs.changes.outputs.run_ci == 'true' && (needs.changes.outputs.rust == 'true' || needs.changes.outputs.benches == 'true' || needs.changes.outputs.deps == 'true')
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -346,10 +363,25 @@ jobs:
       - name: baseline base ref
         id: base
         env:
-          BASE_REF: ${{ github.base_ref || 'HEAD' }}
+          BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
+          REF_NAME: ${{ github.ref_name }}
           PR_IAI_VER: ${{ steps.iai-ver.outputs.version }}
         run: |
-          git checkout -q "$BASE_REF"
+          TARGET_BASE=""
+          if [ -n "$BASE_REF" ] && git rev-parse --verify "origin/${BASE_REF}" >/dev/null 2>&1; then
+            TARGET_BASE="origin/${BASE_REF}"
+          elif [ "$REF_NAME" != "main" ] && git rev-parse --verify origin/main >/dev/null 2>&1; then
+            TARGET_BASE="origin/main"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ] && git rev-parse --verify "$BEFORE_SHA" >/dev/null 2>&1; then
+            TARGET_BASE="$BEFORE_SHA"
+          fi
+          if [ -z "$TARGET_BASE" ]; then
+            echo "Skipping base comparison: no base ref available"
+            echo "has_base=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          git checkout -q "$TARGET_BASE"
           base_ver="$(awk '/^name = "iai-callgrind"/{f=1;next} f && /^version = /{gsub(/"/,"",$3); print $3; exit}' Cargo.lock)"
           if [ "$base_ver" = "$PR_IAI_VER" ]; then
             cargo bench --bench iai --locked -- --save-baseline=ci_base

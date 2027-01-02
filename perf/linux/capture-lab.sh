@@ -74,3 +74,23 @@ if command -v bpftrace >/dev/null 2>&1 && { [ "$(id -u)" -eq 0 ] || getcap "$(co
     kprobe:tcp_v4_connect { @tcp_connect[comm] = count(); }
   ' >"$OUT_DIR/bare/bpftrace.log" 2>&1 || true
 fi
+
+echo "━━━ Mutation Testing (cargo-mutants) ━━━"
+if ! command -v cargo-mutants >/dev/null 2>&1; then
+  echo "ERROR: cargo-mutants missing (install: cargo install cargo-mutants --version 27.1.0 --locked)" >&2
+  exit 1
+fi
+MUTANTS_OUT="$OUT_DIR/bare/mutants"
+CUR_BRANCH="$(git -C "$REPO_ROOT" rev-parse --abbrev-ref HEAD 2>/dev/null || echo main)"
+if [ "$CUR_BRANCH" != "main" ] && git -C "$REPO_ROOT" rev-parse --verify origin/main >/dev/null 2>&1; then
+  DIFF_FILE="$OUT_DIR/bare/mutants.diff"
+  git -C "$REPO_ROOT" diff origin/main...HEAD >"$DIFF_FILE"
+  if [ -s "$DIFF_FILE" ]; then
+    cargo mutants --in-diff "$DIFF_FILE" --output "$MUTANTS_OUT"
+  else
+    echo "No diff vs origin/main; running configured cargo-mutants sweep."
+    cargo mutants --output "$MUTANTS_OUT"
+  fi
+else
+  cargo mutants --output "$MUTANTS_OUT"
+fi

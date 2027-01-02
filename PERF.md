@@ -15,11 +15,11 @@ For hardware-level measurements on Linux, run `./perf/linux/capture-lab.sh`. It 
 
 | Script | Purpose |
 | --- | --- |
-| `verify-commit.sh` | Repo gate called by `lab-check` (`--project-only`: fmt, clippy, static, tests; `--perf-only`: `run-perf.sh --mode ci`). |
+| `../verify.sh` | Unified repo gate sourcing `$LAB_GATE_LIB` (`--project-only`: fmt, clippy, static, cargo-audit, tests; `--perf-only`: `run-perf.sh --mode ci`; `--lab`: `capture-lab.sh` + `cargo-mutants`). |
 | `run-perf.sh` | Release build, cold-start timing, loopback bytes, `alloc`, `iai`, Criterion benches, then `summarize.py` and `delta.py`. Auto-skips tests/static when tree is stamped. |
 | `summarize.py` | Aggregates raw bench logs into `perf-summary.json`. |
 | `delta.py` | Compares `perf-summary.json` against baseline JSON; auto-ratchets locally when faster with zero warnings on full runs. |
-| `linux/capture-lab.sh` | Manual Linux lab collector (`perf stat`, `inferno` flamegraphs, `massif` + `dhat`, `strace`, `bpftrace`, probes). |
+| `linux/capture-lab.sh` | Manual Linux lab collector (`perf stat`, `inferno` flamegraphs, `massif` + `dhat`, `strace`, `bpftrace`, probes, `cargo-mutants`). |
 | `linux/{audio,net}-probe.sh`, `macos/audio-probe.sh`, `windows/audio-probe.ps1` | Live audio sink latency and Spotify API network probes. |
 | `bench_perf.sh` | Standalone `/proc` RSS/PSS/CPU comparison vs Spotify Desktop. |
 
@@ -57,8 +57,8 @@ sudo setcap cap_bpf,cap_perfmon,cap_sys_resource=ep /usr/bin/bpftrace
 ## Commands
 
 ```bash
-# Local verify (LAB-CHECK + PER-PROJECT; perf runs via lab-check --perf-only)
-./perf/verify-commit.sh
+# Local verify (exact push pipeline minus perf; perf runs via lab-check --perf-only or --full --with-perf)
+./verify.sh
 lab-check --perf-only                          # run policy + perf + auto-ratchet delta gate
 
 # Benchmark harness (CI or lab mode)

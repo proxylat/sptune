@@ -1000,7 +1000,7 @@
     </div>
 
     <div class="note-box note-warn">
-      <p><span class="note-label">Note</span>Structural complexity deltas run locally only (<code>./perf/verify-commit.sh</code>). GitHub CI checks vulnerabilities with <code>osv-scanner</code> and <code>cargo-deny</code>.</p>
+      <p><span class="note-label">Note</span>Structural complexity deltas run locally only (<code>./verify.sh</code>). GitHub CI checks vulnerabilities with <code>osv-scanner</code> and <code>cargo-deny</code>.</p>
     </div>
 
     <h2 id="sec-guards">Security checks</h2>
@@ -1024,7 +1024,7 @@
 
       <div class="tab-pane active">
         <pre><span class="comment"># Full local CI-parity pre-push gate (delegates to lab-check when installed)</span>
-<span class="cmd">./perf/verify-commit.sh</span>
+<span class="cmd">./verify.sh</span>
 
 <span class="comment"># Static structural, workflow &amp; supply-chain guards</span>
 <span class="cmd">ast-grep</span> scan &amp;&amp; <span class="cmd">ast-grep</span> test

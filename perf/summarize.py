@@ -15,6 +15,18 @@ import re
 import sys
 from pathlib import Path
 
+from fmt import (
+    C_BOLD,
+    C_CYAN,
+    C_DIM,
+    C_RESET,
+    fmt_num,
+    render_gfm_table,
+    render_table,
+    style_status,
+    use_color,
+)
+
 METRIC_RE = re.compile(r"\[PERF_METRIC\]\s*(\{.*\})")
 IAI_NAME_RE = re.compile(r"^([a-zA-Z0-9_]+::[a-zA-Z0-9_:]+(?:\s+[a-zA-Z0-9_-]+)?)(?::.*)?$")
 IAI_IR_RE = re.compile(r"^\s*Instructions:\s*([0-9]+)")
@@ -27,49 +39,6 @@ def load_json(path):
             return json.load(f)
     except (OSError, json.JSONDecodeError):
         return None
-
-
-def fmt_num(val, decimals=2, na="n/a"):
-    if val is None:
-        return na
-    if isinstance(val, str):
-        return val
-    return f"{val:.{decimals}f}"
-
-
-def render_table(title, headers, rows, right_align=None):
-    right_align = set(right_align or ())
-    widths = [len(h) for h in headers]
-    str_rows = []
-    for r in rows:
-        sr = [str(c) for c in r]
-        for i, c in enumerate(sr):
-            if i < len(widths):
-                widths[i] = max(widths[i], len(c))
-        str_rows.append(sr)
-
-    def fmt_cell(i, val):
-        return val.rjust(widths[i]) if i in right_align else val.ljust(widths[i])
-
-    lines = [f" ** {title}:", ""]
-    lines.append(" " + "  ".join(fmt_cell(i, h) for i, h in enumerate(headers)))
-    lines.append(" " + "  ".join("-" * widths[i] for i in range(len(headers))))
-    for sr in str_rows:
-        lines.append(" " + "  ".join(fmt_cell(i, sr[i]) for i in range(len(headers))))
-    lines.append("")
-    return "\n".join(lines)
-
-
-def render_gfm_table(title, headers, rows, right_align=None):
-    right_align = set(right_align or ())
-    lines = [f"### {title}", ""]
-    lines.append("| " + " | ".join(str(h) for h in headers) + " |")
-    sep = ["---:" if i in right_align else ":---" for i in range(len(headers))]
-    lines.append("| " + " | ".join(sep) + " |")
-    for r in rows:
-        lines.append("| " + " | ".join(str(c).replace("|", "\\|") for c in r) + " |")
-    lines.append("")
-    return "\n".join(lines)
 
 
 def parse_iai_log(path):
@@ -203,55 +172,30 @@ def summarize(out_dir, criterion_dir=None):
         json.dumps(summary, indent=2) + "\n", encoding="utf-8"
     )
 
+    col_on = use_color()
     ascii_parts = []
     md_parts = [f"# sptune Performance & Quality Summary ({summary['timestamp_utc']})", ""]
-
-    if quality:
-        q_rows = [[k, str(v)] for k, v in sorted(quality.items())]
-        ascii_parts.append(render_table("Quality & Security Gate", ["Metric", "Value"], q_rows, {1}))
-        md_parts.append(render_gfm_table("Quality & Security Gate", ["Metric", "Value"], q_rows, {1}))
+    if col_on:
+        ascii_parts.append(
+            f"\n{C_BOLD}{C_CYAN}═══ sptune Performance Summary — {summary['timestamp_utc']} ═══{C_RESET}\n"
+            f"{C_DIM}os={summary['host'].get('os', '?')} · pmu={meta.get('pmu', 'off')}{C_RESET}"
+        )
+    else:
+        ascii_parts.append(f"\n═══ sptune Performance Summary — {summary['timestamp_utc']} ═══")
 
     if cold:
         c_rows = [[
             cold.get("cmd", "sptune --version"),
             str(cold.get("runs", "n/a")),
-            fmt_num(cold.get("min_ms")),
-            fmt_num(cold.get("med_ms")),
-            fmt_num(cold.get("avg_ms")),
-            fmt_num(cold.get("max_ms")),
-            fmt_num(cold.get("stddev_ms")),
+            fmt_num(cold.get("min_ms"), 2),
+            fmt_num(cold.get("med_ms"), 2),
+            fmt_num(cold.get("avg_ms"), 2),
+            fmt_num(cold.get("max_ms"), 2),
+            fmt_num(cold.get("stddev_ms"), 2),
         ]]
         hdr = ["Command", "Runs", "Min (ms)", "Med (ms)", "Avg (ms)", "Max (ms)", "StdDev (ms)"]
-        ascii_parts.append(render_table("Cold Start", hdr, c_rows, {1, 2, 3, 4, 5, 6}))
+        ascii_parts.append(render_table("Cold Start", hdr, c_rows, {1, 2, 3, 4, 5, 6}, color=col_on))
         md_parts.append(render_gfm_table("Cold Start", hdr, c_rows, {1, 2, 3, 4, 5, 6}))
-
-    if iai:
-        i_rows = [[x["name"], str(x["ir"]), str(x.get("est_cycles") or "n/a")] for x in iai]
-        hdr = ["Benchmark", "Instructions (Ir)", "Est. Cycles"]
-        ascii_parts.append(render_table("Deterministic Callgrind (iai)", hdr, i_rows, {1, 2}))
-        md_parts.append(render_gfm_table("Deterministic Callgrind (iai)", hdr, i_rows, {1, 2}))
-
-    if allocs:
-        a_rows = [[x.get("suite", "alloc"), x["name"], str(x["value"])] for x in allocs]
-        hdr = ["Suite", "Metric", "Value"]
-        ascii_parts.append(render_table("Deterministic Heap Allocations", hdr, a_rows, {2}))
-        md_parts.append(render_gfm_table("Deterministic Heap Allocations", hdr, a_rows, {2}))
-
-    if crit:
-        cr_rows = [[
-            x["name"],
-            fmt_num(x["med_ns"], 1),
-            fmt_num(x.get("mean_ns"), 1),
-            fmt_num(x.get("stddev_ns"), 1),
-        ] for x in crit]
-        hdr = ["Criterion Benchmark", "Med (ns)", "Mean (ns)", "StdDev (ns)"]
-        ascii_parts.append(render_table("Wall-Clock Microbenchmarks (Criterion)", hdr, cr_rows, {1, 2, 3}))
-        md_parts.append(render_gfm_table("Wall-Clock Microbenchmarks (Criterion)", hdr, cr_rows, {1, 2, 3}))
-
-    if pmu:
-        p_rows = [[k, fmt_num(v, 0)] for k, v in sorted(pmu.items())]
-        ascii_parts.append(render_table("Linux Hardware PMU (perf stat)", ["Counter", "Value"], p_rows, {1}))
-        md_parts.append(render_gfm_table("Linux Hardware PMU (perf stat)", ["Counter", "Value"], p_rows, {1}))
 
     if workloads:
         w_rows = [[
@@ -263,8 +207,66 @@ def summarize(out_dir, criterion_dir=None):
             fmt_num(w.get("tcp_bytes"), 0),
         ] for w in workloads]
         hdr = ["Workload", "Private (MB)", "WS (MB)", "CPU (%)", "Wire (B)", "TCP (B)"]
-        ascii_parts.append(render_table("Process & Network Workloads", hdr, w_rows, {1, 2, 3, 4, 5}))
+        ascii_parts.append(render_table("Process & Network Workloads", hdr, w_rows, {1, 2, 3, 4, 5}, color=col_on))
         md_parts.append(render_gfm_table("Process & Network Workloads", hdr, w_rows, {1, 2, 3, 4, 5}))
+
+    if iai:
+        i_rows = [[x["name"], f"{x['ir']:,}", f"{x['est_cycles']:,}" if x.get("est_cycles") is not None else "n/a"] for x in iai]
+        hdr = ["Benchmark", "Instructions (Ir)", "Est. Cycles"]
+        ascii_parts.append(render_table("Deterministic Callgrind (iai)", hdr, i_rows, {1, 2}, color=col_on))
+        md_parts.append(render_gfm_table("Deterministic Callgrind (iai)", hdr, i_rows, {1, 2}))
+
+    if allocs:
+        a_rows = [[x.get("suite", "alloc"), x["name"], f"{x['value']:,}" if isinstance(x["value"], int) else str(x["value"])] for x in allocs]
+        hdr = ["Suite", "Metric", "Value"]
+        ascii_parts.append(render_table("Deterministic Heap Allocations", hdr, a_rows, {2}, color=col_on))
+        md_parts.append(render_gfm_table("Deterministic Heap Allocations", hdr, a_rows, {2}))
+
+    if crit:
+        cr_rows = [[
+            x["name"],
+            fmt_num(x["med_ns"], 1),
+            fmt_num(x.get("mean_ns"), 1),
+            fmt_num(x.get("stddev_ns"), 1),
+        ] for x in crit]
+        hdr = ["Criterion Benchmark", "Med (ns)", "Mean (ns)", "StdDev (ns)"]
+        ascii_parts.append(render_table("Wall-Clock Microbenchmarks (Criterion)", hdr, cr_rows, {1, 2, 3}, color=col_on))
+        md_parts.append(render_gfm_table("Wall-Clock Microbenchmarks (Criterion)", hdr, cr_rows, {1, 2, 3}))
+
+    if pmu:
+        p_rows = [[k, fmt_num(v, 0)] for k, v in sorted(pmu.items())]
+        ascii_parts.append(render_table("Linux Hardware PMU (perf stat)", ["Counter", "Value"], p_rows, {1}, color=col_on))
+        md_parts.append(render_gfm_table("Linux Hardware PMU (perf stat)", ["Counter", "Value"], p_rows, {1}))
+
+    if quality:
+        q_labels = {
+            "build_warnings": ("Release build warnings", "zero"),
+            "tests_failed": ("Workspace tests failed", "zero"),
+            "ast_grep_findings": ("ast-grep findings", "zero"),
+            "semgrep_findings": ("semgrep findings", "tracked"),
+            "audit_vulns": ("cargo-audit vulnerabilities", "tracked"),
+            "ripwire_gating": ("ripwire gating", "warn_zero"),
+            "binary_bytes": ("Release binary size (bytes)", "info"),
+        }
+        q_md_rows = []
+        q_ascii_rows = []
+        for k, v in sorted(quality.items()):
+            label, kind = q_labels.get(k, (k, "info"))
+            if v is None:
+                st = "SKIP"
+            elif kind == "zero":
+                st = "PASS" if v == 0 else "FAIL"
+            elif kind == "warn_zero":
+                st = "PASS" if v in (0, "0") else "WARN"
+            elif kind == "tracked":
+                st = "PASS" if v == 0 else "TRACKED"
+            else:
+                st = "INFO"
+            val_s = f"{v:,}" if isinstance(v, int) and k == "binary_bytes" else str(v)
+            q_md_rows.append([label, val_s, st])
+            q_ascii_rows.append([label, val_s, style_status(st, color=col_on)])
+        ascii_parts.append(render_table("Quality & Security Gate", ["Check", "Result", "Status"], q_ascii_rows, {1}, color=col_on))
+        md_parts.append(render_gfm_table("Quality & Security Gate", ["Check", "Result", "Status"], q_md_rows, {1}))
 
     (out_path / "SUMMARY.md").write_text("\n".join(md_parts), encoding="utf-8")
     print("\n".join(ascii_parts))

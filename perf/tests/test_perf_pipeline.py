@@ -190,6 +190,38 @@ class TestPerfPipeline(unittest.TestCase):
             after = json.loads(base.read_text(encoding="utf-8"))
             self.assertEqual(after, base_obj)
 
+    def test_delta_severity_order_and_color_ratchet(self):
+        import fmt
+
+        with tempfile.TemporaryDirectory() as td:
+            base = Path(td) / "base.json"
+            cur = Path(td) / "cur.json"
+            base.write_text(json.dumps({
+                "quality": {"build_warnings": 0},
+                "iai": [
+                    {"name": "iai::a_pass", "ir": 1000},
+                    {"name": "iai::b_warn", "ir": 1000},
+                    {"name": "iai::c_impr", "ir": 1000},
+                    {"name": "iai::d_regr", "ir": 1000},
+                ],
+            }), encoding="utf-8")
+            cur.write_text(json.dumps({
+                "quality": {"build_warnings": 0},
+                "iai": [
+                    {"name": "iai::a_pass", "ir": 1000},
+                    {"name": "iai::b_warn", "ir": 1015},
+                    {"name": "iai::c_impr", "ir": 950},
+                    {"name": "iai::d_regr", "ir": 1050},
+                ],
+            }), encoding="utf-8")
+            table_color, regrs, counts = delta.compare_detailed(cur, base, "ci", color=True)
+            self.assertEqual(len(regrs), 1)
+            self.assertEqual(counts, {"REGR": 1, "WARN": 1, "IMPROVED": 1, "PASS": 2, "NEW": 0})
+            plain = fmt.strip_ansi(table_color)
+            self.assertLess(plain.index("iai::d_regr"), plain.index("iai::b_warn"))
+            self.assertLess(plain.index("iai::b_warn"), plain.index("iai::c_impr"))
+            self.assertLess(plain.index("iai::c_impr"), plain.index("iai::a_pass"))
+
 
 if __name__ == "__main__":
     unittest.main()

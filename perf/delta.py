@@ -13,7 +13,7 @@ import os
 import sys
 from pathlib import Path
 
-from summarize import fmt_num, render_table
+from fmt import fmt_num, render_delta_table, render_regression_summary, use_color
 
 
 def extract_metrics(summary):
@@ -180,20 +180,20 @@ def classify(kind, base_v, cur_v, mode):
     return "PASS"
 
 
-def compare(current_path, baseline_path, mode):
+def compare_detailed(current_path, baseline_path, mode, color=None):
     cur = json.loads(Path(current_path).read_text(encoding="utf-8"))
     base = json.loads(Path(baseline_path).read_text(encoding="utf-8"))
 
     cur_m = extract_metrics(cur)
     base_m = extract_metrics(base)
 
-    rows = []
+    records = []
     regressions = []
     for key in sorted(cur_m):
         cur_v, kind = cur_m[key]
         suite, metric = key
         if key not in base_m:
-            rows.append([suite, metric, "n/a", fmt_num(cur_v, 2), "n/a", "n/a", "NEW"])
+            records.append((suite, metric, "n/a", fmt_num(cur_v, 2), "n/a", "n/a", "NEW"))
             continue
         base_v, _ = base_m[key]
         delta = cur_v - base_v
@@ -201,7 +201,7 @@ def compare(current_path, baseline_path, mode):
         status = classify(kind, base_v, cur_v, mode)
         if status == "REGR":
             regressions.append((suite, metric, base_v, cur_v, pct))
-        rows.append([
+        records.append((
             suite,
             metric,
             fmt_num(base_v, 2),
@@ -209,14 +209,14 @@ def compare(current_path, baseline_path, mode):
             f"{delta:+.2f}",
             f"{pct:+.1f}%",
             status,
-        ])
+        ))
 
-    table = render_table(
-        f"Performance & Quality Delta ({mode.upper()} gate: perf_delta_sum)",
-        ["Suite", "Metric", "Baseline", "Current", "Delta", "Delta (%)", "Status"],
-        rows,
-        right_align={2, 3, 4, 5},
-    )
+    table, counts = render_delta_table(mode, records, color=color)
+    return table, regressions, counts
+
+
+def compare(current_path, baseline_path, mode):
+    table, regressions, _ = compare_detailed(current_path, baseline_path, mode, color=False)
     return table, regressions
 
 
@@ -280,25 +280,22 @@ def main(argv):
         print(f"No baseline at {args.baseline} — run with --adopt to seed it.")
         return
 
-    table, regressions = compare(args.current, args.baseline, args.mode)
+    table, regressions, counts = compare_detailed(args.current, args.baseline, args.mode, color=use_color())
     print(table)
     if regressions:
-        print(f"FAILED: {len(regressions)} regression(s) exceeded {args.mode} gate.", file=sys.stderr)
+        print(render_regression_summary(regressions, args.mode, color=use_color()), file=sys.stderr)
         sys.exit(1)
 
-    if auto_ratchet:
-        has_warn = "\n" in table and " WARN" in table
-        has_imp = " IMPROVED" in table
-        if not has_warn and has_imp:
-            cur_data = json.loads(Path(args.current).read_text(encoding="utf-8"))
-            base_data = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
-            ok, reason = can_auto_ratchet(cur_data, base_data)
-            if not ok:
-                print(f"WARN: Skipping auto-ratchet ({reason}).", file=sys.stderr)
-                return
-            merged = merge_preserved_quality(cur_data, base_data)
-            Path(args.baseline).write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
-            print(f"Auto-ratcheted {args.current} -> {args.baseline}")
+    if auto_ratchet and counts.get("WARN", 0) == 0 and counts.get("IMPROVED", 0) > 0:
+        cur_data = json.loads(Path(args.current).read_text(encoding="utf-8"))
+        base_data = json.loads(Path(args.baseline).read_text(encoding="utf-8"))
+        ok, reason = can_auto_ratchet(cur_data, base_data)
+        if not ok:
+            print(f"WARN: Skipping auto-ratchet ({reason}).", file=sys.stderr)
+            return
+        merged = merge_preserved_quality(cur_data, base_data)
+        Path(args.baseline).write_text(json.dumps(merged, indent=2) + "\n", encoding="utf-8")
+        print(f"Auto-ratcheted {args.current} -> {args.baseline}")
 
 
 if __name__ == "__main__":

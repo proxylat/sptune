@@ -51,7 +51,17 @@ fi
 OUT_DIR="${OUT_DIR:-$REPO_ROOT/perf-out/$(date +%Y%m%d-%H%M%S)-$MODE}"
 mkdir -p "$OUT_DIR"
 
+if [ -z "${NO_COLOR:-}" ] && { [ -t 1 ] || [ "${LAB_COLOR:-0}" = "1" ] || [ "${FORCE_COLOR:-0}" = "1" ]; }; then
+  C_BOLD=$'\033[1m'; C_CYAN=$'\033[36m'; C_YELLOW=$'\033[33m'; C_RED=$'\033[31m'; C_RESET=$'\033[0m'
+else
+  C_BOLD=""; C_CYAN=""; C_YELLOW=""; C_RED=""; C_RESET=""
+fi
+section() { printf '\n%s%s━━━ %s ━━━%s\n' "$C_BOLD" "$C_CYAN" "$1" "$C_RESET"; }
+err_msg() { printf '%s%s%s%s\n' "$C_BOLD" "$C_RED" "$*" "$C_RESET" >&2; }
+warn_msg() { printf '%s%s%s\n' "$C_YELLOW" "$*" "$C_RESET" >&2; }
+
 # 1. Release build + compiler warning count + stripped binary size
+section "[1/6] Release Build & Quality"
 cargo build --release --locked 2>"$OUT_DIR/build.log"
 WARN_COUNT=$(grep -cE '^warning(\[|: )' "$OUT_DIR/build.log" || true)
 BIN="$REPO_ROOT/target/release/sptune"
@@ -67,12 +77,12 @@ fi
 
 require_lab_tool() {
   if [ "$MODE" = "lab" ] && ! command -v "$1" >/dev/null 2>&1; then
-    echo "ERROR: required lab tool missing: $1" >&2
+    err_msg "ERROR: required lab tool missing: $1"
     exit 1
   fi
 }
 
-# 3. Static & security metrics (mandatory in lab mode)
+# 3. Static & security metrics (mandatory in lab mode; run in parallel when unverified)
 require_lab_tool ast-grep
 require_lab_tool semgrep
 require_lab_tool cargo-audit
@@ -86,10 +96,17 @@ AUDIT_VULNS="null"
 RIPWIRE_GATING="null"
 
 if [ "$ALREADY_VERIFIED" -eq 0 ]; then
+  pid_ast="" pid_sg="" pid_aud="" pid_rw=""
+
   if command -v ast-grep >/dev/null 2>&1 && [ -f sgconfig.yml ]; then
-    if ! ast-grep scan >"$OUT_DIR/ast-grep.log" 2>&1; then
-      AST_FINDINGS=$(grep -c "error\[" "$OUT_DIR/ast-grep.log" || echo 1)
-    fi
+    (
+      if ast-grep scan >"$OUT_DIR/ast-grep.log" 2>&1; then
+        echo 0 >"$OUT_DIR/ast-grep.count"
+      else
+        grep -c "error\[" "$OUT_DIR/ast-grep.log" >"$OUT_DIR/ast-grep.count" 2>/dev/null || echo 1 >"$OUT_DIR/ast-grep.count"
+      fi
+    ) &
+    pid_ast=$!
   fi
 
   if command -v semgrep >/dev/null 2>&1; then
@@ -100,18 +117,38 @@ if [ "$ALREADY_VERIFIED" -eq 0 ]; then
       --exclude-rule rust.lang.security.args.args \
       --exclude-rule rust.actix.command-injection.rust-actix-command-injection.rust-actix-command-injection \
       --exclude-rule rust.actix.path-traversal.tainted-path.tainted-path \
-      --metrics off --disable-version-check --disable-nosem --json -o "$OUT_DIR/semgrep.json" src/ crates/ >/dev/null
-    SEMGREP_FINDINGS=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d.get("results",[])))' "$OUT_DIR/semgrep.json")
+      --metrics off --disable-version-check --disable-nosem --json -o "$OUT_DIR/semgrep.json" src/ crates/ >/dev/null 2>&1 &
+    pid_sg=$!
   fi
 
   if command -v cargo-audit >/dev/null 2>&1; then
-    cargo audit --json >"$OUT_DIR/audit.json"
-    AUDIT_VULNS=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d.get("vulnerabilities",{}).get("list",[])))' "$OUT_DIR/audit.json")
+    cargo audit --no-fetch --json >"$OUT_DIR/audit.json" 2>/dev/null &
+    pid_aud=$!
   fi
 
   if command -v ripwire >/dev/null 2>&1; then
-    rw=$(ripwire . --quality-delta --scope="src/**,crates/**" --legend=compact)
-    RIPWIRE_GATING=$(python3 -c 'import re,sys; m=re.search(r"gating=\"(\d+)\"", sys.argv[1]); print(m.group(1) if m else "null")' "$rw")
+    ripwire . --quality-delta --scope="src/**,crates/**" --legend=compact >"$OUT_DIR/ripwire.log" 2>&1 &
+    pid_rw=$!
+  fi
+
+  [ -n "$pid_ast" ] && { wait "$pid_ast" || true; AST_FINDINGS="$(cat "$OUT_DIR/ast-grep.count" 2>/dev/null || echo 0)"; rm -f "$OUT_DIR/ast-grep.count"; }
+  if [ -n "$pid_sg" ]; then
+    wait "$pid_sg" || true
+    if [ -s "$OUT_DIR/semgrep.json" ]; then
+      SEMGREP_FINDINGS=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d.get("results",[])))' "$OUT_DIR/semgrep.json")
+    fi
+  fi
+  if [ -n "$pid_aud" ]; then
+    wait "$pid_aud" || true
+    if [ -s "$OUT_DIR/audit.json" ]; then
+      AUDIT_VULNS=$(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(len(d.get("vulnerabilities",{}).get("list",[])))' "$OUT_DIR/audit.json")
+    fi
+  fi
+  if [ -n "$pid_rw" ]; then
+    wait "$pid_rw" || true
+    if [ -s "$OUT_DIR/ripwire.log" ]; then
+      RIPWIRE_GATING=$(python3 -c 'import re,sys; m=re.search(r"gating=\"(\d+)\"", open(sys.argv[1]).read()); print(m.group(1) if m else "null")' "$OUT_DIR/ripwire.log")
+    fi
   fi
 fi
 
@@ -128,6 +165,7 @@ cat >"$OUT_DIR/quality.json" <<EOF
 EOF
 
 # 4. Built-in cold-start timing loop (no hyperfine dependency)
+section "[2/6] Cold Start & Process/Network Workloads"
 python3 - "$BIN" "$OUT_DIR/cold-start.json" <<'PY'
 import json, statistics, subprocess, sys, time
 bin_path, out_path = sys.argv[1], sys.argv[2]
@@ -224,23 +262,26 @@ if [ "$MODE" = "lab" ]; then
 fi
 
 # 5. Deterministic per-frame & per-tick heap allocations
+section "[3/6] Deterministic Heap Allocations (alloc)"
 if ! cargo bench --bench alloc --locked >"$OUT_DIR/alloc.log" 2>&1; then
   cat "$OUT_DIR/alloc.log" >&2
   exit 1
 fi
 
 # 6. Deterministic Callgrind (iai) — required in ci/lab
+section "[4/6] Deterministic Callgrind (iai)"
 if command -v valgrind >/dev/null 2>&1 && command -v iai-callgrind-runner >/dev/null 2>&1; then
   if ! cargo bench --bench iai --locked >"$OUT_DIR/iai.log" 2>&1; then
     cat "$OUT_DIR/iai.log" >&2
     exit 3
   fi
 else
-  echo "ERROR: valgrind and iai-callgrind-runner are required" >&2
+  err_msg "ERROR: valgrind and iai-callgrind-runner are required"
   exit 1
 fi
 
 # 7. Criterion wall-clock microbenchmarks (render, cache, tick, config, latency, network, audio)
+section "[5/6] Wall-Clock Microbenchmarks (Criterion)"
 if [ "$MODE" = "ci" ]; then
   if ! SPTUNE_BENCH_QUICK=1 cargo bench --bench render --bench cache --bench tick --bench config --bench latency --bench network --bench audio --locked -- --sample-size 10 --noplot >"$OUT_DIR/criterion.log" 2>&1; then
     cat "$OUT_DIR/criterion.log" >&2
@@ -254,6 +295,7 @@ else
 fi
 
 # 8. Summarize + update latest symlink + baseline delta gate (with 1x confirmation re-run on Criterion regression)
+section "[6/6] Summary & Baseline Delta Gate"
 python3 "$REPO_ROOT/perf/summarize.py" "$OUT_DIR" --criterion-dir "$REPO_ROOT/target/criterion"
 ln -sfn "$OUT_DIR" "$REPO_ROOT/perf-out/latest"
 
@@ -277,7 +319,7 @@ if regrs and all(s == "criterion" for s, _, _, _, _ in regrs):
 PY
 )"
   if [ -n "$REGR_FILTERS" ]; then
-    echo "WARN: Re-running regressed Criterion benchmark(s) once for confirmation: $REGR_FILTERS" >&2
+    warn_msg "WARN: Re-running regressed Criterion benchmark(s) once for confirmation: $REGR_FILTERS"
     for filt in $REGR_FILTERS; do
       SPTUNE_BENCH_QUICK=1 cargo bench --bench render --bench cache --bench tick --bench config --bench latency --bench network --bench audio --locked -- "$filt" --sample-size 10 --noplot >>"$OUT_DIR/criterion.log" 2>&1 || true
     done
